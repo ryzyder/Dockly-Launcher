@@ -1,6 +1,6 @@
 # Dockly Launcher
 
-Launcher ligero para Android TV 14+ / Google TV con estilo tipo Apple TV: fichas 16:9, banda de cristal en la primera fila, orden por uso, app de inicio automática con vigilante, modo kiosco y una **biblioteca propia** que lee su catálogo de una hoja de Google Sheets.
+Launcher ligero para Android TV / Google TV con estilo tipo Apple TV: fichas 16:9, banda de cristal en la primera fila, orden por uso, app de inicio automática con vigilante, modo kiosco y una **biblioteca propia** que lee su catálogo de una hoja de Google Sheets.
 
 ## Funciones
 - Lista las apps instaladas ordenadas por uso (sin duplicados); fijar, mover, ocultar y carátula propia (pulsación larga sobre una ficha).
@@ -23,4 +23,4 @@ Requisitos: JDK 17, Android SDK (platform 37.2), Gradle 9.9.4, AGP 9.5.3.
 2. (Opcional) copia `keystore.properties.example` a `keystore.properties` con tu keystore; sin él se firma con la clave de depuración.
 3. `gradle assembleRelease` → `app/build/outputs/apk/release/app-release.apk`.
 
-Paquete: `com.dockly.launcher`. minSdk 34, targetSdk 34.
+Paquete: `com.dockly.launcher`. minSdk 26, targetSdk 34.
