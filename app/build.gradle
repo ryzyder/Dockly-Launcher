@@ -9,8 +9,8 @@ android {
         applicationId 'com.dockly.launcher'
         minSdk 34
         targetSdk 36
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.1'
         // Autoactualización desde GitHub: SOLO versión directa. En la variante de Google Play debe ser false.
         buildConfigField 'boolean', 'SELF_UPDATE', 'true'
     }
