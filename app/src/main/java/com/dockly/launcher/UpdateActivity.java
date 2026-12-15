@@ -201,7 +201,7 @@ public class UpdateActivity extends Activity {
                 s.fsync(os);
             }
             Intent i = new Intent(ACTION_UPDATE).setPackage(getPackageName());
-            int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE;
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
             s.commit(PendingIntent.getBroadcast(this, id, i, flags).getIntentSender());
         }
     }
