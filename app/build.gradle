@@ -11,7 +11,10 @@ android {
         targetSdk 36
         versionCode 1
         versionName '1.0'
+        // Autoactualización desde GitHub: SOLO versión directa. En la variante de Google Play debe ser false.
+        buildConfigField 'boolean', 'SELF_UPDATE', 'true'
     }
+    buildFeatures { buildConfig true }
     def ksProps = new Properties()
     def ksFile = rootProject.file('keystore.properties')
     if (ksFile.exists()) ksFile.withInputStream { ksProps.load(it) }

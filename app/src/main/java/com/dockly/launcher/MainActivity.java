@@ -685,6 +685,7 @@ public class MainActivity extends Activity {
         }
     }
 
+    @android.annotation.SuppressLint("ThreadConstraint")
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == 88 && res == RESULT_OK && data != null && data.getData() != null && coverPkg != null) {
@@ -789,6 +790,7 @@ public class MainActivity extends Activity {
                 optionsMenu();
             }
         });
+        if (BuildConfig.SELF_UPDATE) { names.add("Buscar actualización"); acts.add(() -> start(new Intent(this, UpdateActivity.class))); }
         names.add("Información de red"); acts.add(this::networkInfo);
         if (!prefs.getStringSet("hidden", Collections.<String>emptySet()).isEmpty()) {
             names.add("Mostrar apps ocultas");

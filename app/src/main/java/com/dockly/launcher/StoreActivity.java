@@ -259,7 +259,7 @@ public class StoreActivity extends Activity {
         List<String> row = new ArrayList<>();
         StringBuilder sb = new StringBuilder();
         boolean q = false;
-        if (t.startsWith("﻿")) t = t.substring(1);
+        if (t.startsWith("\uFEFF")) t = t.substring(1);
         for (int i = 0; i < t.length(); i++) {
             char ch = t.charAt(i);
             if (q) {
