@@ -31,7 +31,7 @@ import java.net.URL;
 import java.security.MessageDigest;
 import java.util.*;
 
-/** Tienda: lee un catálogo CSV (Google Sheet publicado) y descarga/instala apps. */
+/** Biblioteca: lee un catálogo CSV (Google Sheet publicado) y descarga/instala apps. */
 public class StoreActivity extends Activity {
     static final String ACTION_INSTALL = "com.dockly.launcher.INSTALL_RESULT";
     static final int GAP = 16, TARGET = 150;
@@ -83,7 +83,7 @@ public class StoreActivity extends Activity {
         root.setBackground(new MainActivity.Backdrop());
 
         TextView title = new TextView(this);
-        title.setText("Tienda"); title.setTextSize(26); title.setTextColor(Color.WHITE); title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setText("Biblioteca"); title.setTextSize(26); title.setTextColor(Color.WHITE); title.setTypeface(Typeface.DEFAULT_BOLD);
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
         tp.topMargin = dp(26); tp.leftMargin = dp(56);
         root.addView(title, tp);
@@ -156,7 +156,7 @@ public class StoreActivity extends Activity {
 
         IntentFilter f = new IntentFilter(ACTION_INSTALL);
         if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(installResult, f, Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(installResult, f);
+        else registerReceiverCompat(f);
 
         load();
     }
@@ -213,7 +213,7 @@ public class StoreActivity extends Activity {
     }
     void load() {
         final String url = catalogUrl(prefs.getString("catalogUrl", ""));
-        if (url.isEmpty()) { statusText.setText("Falta el ID de Google Sheet (Opciones > Tienda: ID de Google Sheet)."); return; }
+        if (url.isEmpty()) { statusText.setText("Falta el ID de Google Sheet (Opciones > Biblioteca: ID de Google Sheet)."); return; }
         list.removeAllViews();
         statusText.setText("Cargando catálogo…");
         new Thread(() -> {
@@ -531,4 +531,7 @@ public class StoreActivity extends Activity {
             s.commit(PendingIntent.getBroadcast(this, id, i, flags).getIntentSender());
         }
     }
+
+    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private void registerReceiverCompat(IntentFilter f) { registerReceiver(installResult, f); }
 }

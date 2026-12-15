@@ -1,6 +1,5 @@
 package com.dockly.launcher;
 
-import android.accessibilityservice.AccessibilityService;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -31,7 +30,6 @@ import android.graphics.BitmapFactory;
 public class MainActivity extends Activity {
     static boolean autoDone = false;
     /** Apagar / Reiniciar: desactivado de momento. Poner en true para volver a mostrar la ficha. */
-    static final boolean POWER_MENU_ENABLED = false;
     static final int AUTO_DELAY_MS = 6000;
 
     // apps de sistema que nunca deben aparecer en el launcher
@@ -122,6 +120,7 @@ public class MainActivity extends Activity {
     float dp(float v) { return v * d; }
 
     @Override protected void onCreate(Bundle b) {
+        registerBackCallback();
         super.onCreate(b);
         d = getResources().getDisplayMetrics().density;
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
@@ -493,8 +492,6 @@ public class MainActivity extends Activity {
     void buildSystem() {
         computeGrid();
         sysRow.removeAllViews();
-        if (POWER_MENU_ENABLED)
-            sysRow.addView(tile(glyph("⏻"), null, 0xFFC0392B, "Apagar / Reiniciar", false, this::powerMenu, null));
         if (!prefs.getStringSet("hidden", Collections.<String>emptySet()).isEmpty()) {
             sysRow.addView(tile(glyph("\u21BA"), null, 0xFF5A6B85, "Mostrar apps ocultas", false, () -> {
                 prefs.edit().remove("hidden").apply();
@@ -702,6 +699,7 @@ public class MainActivity extends Activity {
                 o2.inSampleSize = Math.max(1, o.outWidth / 1280);
                 Bitmap bm = BitmapFactory.decodeByteArray(raw, 0, raw.length, o2);
                 try (FileOutputStream fo = new FileOutputStream(new File(getFilesDir(), "cover_" + coverPkg + ".png"))) {
+                    if (bm == null) throw new IOException("imagen no válida");
                     bm.compress(Bitmap.CompressFormat.PNG, 100, fo);
                 }
                 buildApps();
@@ -731,6 +729,10 @@ public class MainActivity extends Activity {
         if (new File(getFilesDir(), "cover_" + pkg + ".png").exists()) {
             names.add("Quitar carátula"); acts.add(() -> { new File(getFilesDir(), "cover_" + pkg + ".png").delete(); buildApps(); });
         }
+        if (!pkg.equals(getPackageName())) {
+            names.add("Eliminar / borrar datos…");
+            acts.add(() -> removeMenu(pkg, lbl));
+        }
         names.add("Ocultar de la lista");
         acts.add(() -> {
             Set<String> hs = new HashSet<>(prefs.getStringSet("hidden", Collections.<String>emptySet()));
@@ -742,12 +744,34 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(lbl).setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
     }
 
+    // ---------- eliminar / borrar caché y datos ----------
+    void removeMenu(String pkg, String lbl) {
+        final String[] opts = {"Desinstalar", "Borrar caché (en Ajustes)", "Borrar datos (en Ajustes)", "Cancelar"};
+        new AlertDialog.Builder(this).setTitle(lbl).setItems(opts, (d, w) -> {
+            if (w == 0) {
+                try { startActivity(new Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:" + pkg))); }
+                catch (Exception e) { Toast.makeText(this, "No se pudo abrir el desinstalador", Toast.LENGTH_LONG).show(); }
+            } else if (w == 1) {
+                clearApp(pkg, true);
+            } else if (w == 2) {
+                clearApp(pkg, false);
+            }
+        }).show();
+    }
+
+    // Android no permite borrar caché/datos de otras apps: se abre su ficha en Ajustes.
+    void clearApp(final String pkg, final boolean cacheOnly) {
+        Toast.makeText(this, cacheOnly ? "Pulsa Almacenamiento > Borrar caché" : "Pulsa Almacenamiento > Borrar datos", Toast.LENGTH_LONG).show();
+        try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + pkg))); }
+        catch (Exception e) { Toast.makeText(this, "No se pudo abrir Ajustes", Toast.LENGTH_LONG).show(); }
+    }
+
     // ---------- opciones del launcher ----------
     void optionsMenu() {
         final boolean wd = prefs.getBoolean("watchdog", true), kk = prefs.getBoolean("kiosk", false);
         final List<String> names = new ArrayList<>();
         final List<Runnable> acts = new ArrayList<>();
-        names.add("Abrir tienda"); acts.add(() -> {
+        names.add("Abrir biblioteca"); acts.add(() -> {
             if (prefs.getString("catalogUrl", "").trim().isEmpty()) catalogUrlDialog(true);
             else start(new Intent(this, StoreActivity.class));
         });
@@ -882,43 +906,6 @@ public class MainActivity extends Activity {
         return super.dispatchTouchEvent(e);
     }
 
-    // ---------- power ----------
-    void powerMenu() {
-        new AlertDialog.Builder(this).setTitle("Energía")
-                .setItems(new String[]{"Apagar", "Reiniciar", "Menú de energía del sistema", "Cancelar"}, (dlg, w) -> {
-                    if (w == 0) power("reboot -p", true);
-                    else if (w == 1) power("reboot", false);
-                    else if (w == 2) systemPowerDialog();
-                }).show();
-    }
-
-    void power(String cmd, boolean off) {
-        new Thread(() -> {
-            boolean ok = false;
-            try {
-                Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
-                ok = p.waitFor() == 0;
-            } catch (Exception ignored) { }
-            if (!ok) {
-                try {
-                    Process p = Runtime.getRuntime().exec(new String[]{"su", "0", cmd.split(" ")[0], cmd.contains("-p") ? "-p" : ""});
-                    ok = p.waitFor() == 0;
-                } catch (Exception ignored) { }
-            }
-            if (!ok) h.post(this::systemPowerDialog);
-        }).start();
-    }
-
-    void systemPowerDialog() {
-        PowerService s = PowerService.instance;
-        if (s != null) {
-            s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG);
-        } else {
-            Toast.makeText(this, "Activa «Dockly Launcher» en Accesibilidad para usar el apagado", Toast.LENGTH_LONG).show();
-            start(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        }
-    }
-
     @Override protected void onResume() {
         super.onResume();
         hideBars();
@@ -940,7 +927,7 @@ public class MainActivity extends Activity {
         h.removeCallbacks(netPoll);
     }
 
-    @Override public void onBackPressed() {
+    void handleBack() {
         long t = android.os.SystemClock.uptimeMillis();
         if (t - lastBack > KIOSK_WINDOW_MS) backTaps = 0;
         lastBack = t; backTaps++;
@@ -950,5 +937,15 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Menú abierto", Toast.LENGTH_SHORT).show();
         }
         /* es el inicio: Atrás no sale */
+    }
+
+    @SuppressWarnings("deprecation") @android.annotation.SuppressLint("GestureBackNavigation")
+    @Override public void onBackPressed() { handleBack(); }
+
+    private void registerBackCallback() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
     }
 }
