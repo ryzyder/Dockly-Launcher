@@ -1,0 +1,26 @@
+# Dockly Launcher
+
+Launcher ligero para Android TV / TV box con estilo tipo Apple TV: fichas 16:9, banda de cristal en la primera fila, orden por uso, app de inicio automática con vigilante, modo kiosco y una **tienda propia** que lee su catálogo de una hoja de Google Sheets.
+
+## Funciones
+- Lista las apps instaladas ordenadas por uso (sin duplicados); fijar, mover, ocultar y carátula propia (pulsación larga sobre una ficha).
+- App por defecto al iniciar + vigilante que la reabre; modo kiosco (desbloqueo: Atrás ×10).
+- Indicador de red y IP.
+- **Tienda**: `Opciones > Abrir tienda`. La primera vez pide el ID de la hoja de Google Sheets (publicada/compartida para lectura). Agrupa por categoría.
+
+## Formato del catálogo (fila 1 = encabezados, minúsculas, sin tildes)
+`nombre | descripcion | paquete | version | enlace | foto | perfil | sha256`
+
+- `version`: entero = `versionCode` del APK (se compara con el instalado: Instalar / Actualizar / Instalada).
+- `enlace`: HTTPS directo al APK (los enlaces de Drive se convierten solos).
+- `foto`: imagen de la ficha (opcional). `perfil`: categoría para agrupar. `sha256`: recomendado, se verifica antes de instalar.
+- Quien pueda editar la hoja controla lo que se instala: restringe la edición.
+
+## Compilar
+Requisitos: JDK 17, Android SDK (platform 37.2), Gradle 9.9.4, AGP 9.5.3.
+
+1. Copia `local.properties.example` a `local.properties` y ajusta `sdk.dir`.
+2. (Opcional) copia `keystore.properties.example` a `keystore.properties` con tu keystore; sin él se firma con la clave de depuración.
+3. `gradle assembleRelease` → `app/build/outputs/apk/release/app-release.apk`.
+
+Paquete: `com.dockly.launcher`. minSdk 26, targetSdk 34.

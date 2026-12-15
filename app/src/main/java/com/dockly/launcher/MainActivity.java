@@ -1,0 +1,954 @@
+package com.dockly.launcher;
+
+import android.accessibilityservice.AccessibilityService;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.*;
+
+import java.util.*;
+import java.io.*;
+import android.net.*;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+
+public class MainActivity extends Activity {
+    static boolean autoDone = false;
+    /** Apagar / Reiniciar: desactivado de momento. Poner en true para volver a mostrar la ficha. */
+    static final boolean POWER_MENU_ENABLED = false;
+    static final int AUTO_DELAY_MS = 6000;
+
+    // apps de sistema que nunca deben aparecer en el launcher
+    static final Set<String> ALWAYS_HIDDEN = new HashSet<>(Arrays.asList("com.android.traceur"));
+    SharedPreferences prefs, uses;
+    String lastOrder = "";
+    final Handler h = new Handler(Looper.getMainLooper());
+    LinearLayout appsRow, sysRow;
+    TextView notice;
+    Runnable relaunch;                 // vigilante: reabre la app de inicio
+    View kioskView, netDot;
+    boolean unlocked = false, askingDefault = false;
+    int backTaps = 0; long lastBack = 0;
+    String coverPkg;
+    static final int HOLD_KIOSK_MS = 8000, RESUME_MS = 10000, IDLE_MS = 60000, KIOSK_TAPS = 10, KIOSK_WINDOW_MS = 2500;
+    final Runnable netPoll = new Runnable() { @Override public void run() { refreshNet(); h.postDelayed(this, 10000); } };
+    int lastCount = -1;
+    float d;
+    int rootW = 0, rootH = 0;
+    LinearLayout dockRow;
+    View spacer;
+    ScrollView sv;
+    LinearLayout content, topBar;
+    FrameLayout rootView;
+
+
+    /** Cristal estilo iOS: relleno translúcido, borde de luz degradado y brillo superior. */
+    static class Glass extends Drawable {
+        final float radius, stroke; final int fillTop, fillBottom; final boolean strong;
+        final android.graphics.Paint pf = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Paint pb = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Paint ps = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.RectF rf = new android.graphics.RectF();
+        Glass(float radius, float stroke, int fillTop, int fillBottom, boolean strong) {
+            this.radius = radius; this.stroke = stroke; this.fillTop = fillTop; this.fillBottom = fillBottom; this.strong = strong;
+            pb.setStyle(android.graphics.Paint.Style.STROKE); pb.setStrokeWidth(stroke);
+        }
+        @Override protected void onBoundsChange(android.graphics.Rect b) {
+            float w = b.width(), h = b.height();
+            pf.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.bottom, fillTop, fillBottom, android.graphics.Shader.TileMode.CLAMP));
+            int hi = strong ? 0xFFFFFFFF : 0xCCFFFFFF, lo = strong ? 0x66FFFFFF : 0x22FFFFFF;
+            pb.setShader(new android.graphics.LinearGradient(b.left, b.top, b.right, b.bottom,
+                    new int[]{hi, lo, 0x11FFFFFF, strong ? 0xAAFFFFFF : 0x77FFFFFF},
+                    new float[]{0f, 0.35f, 0.7f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+            ps.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.top + h * 0.55f,
+                    strong ? 0x55FFFFFF : 0x38FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        }
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float in = stroke / 2f;
+            rf.set(b.left + in, b.top + in, b.right - in, b.bottom - in);
+            float rr = Math.min(radius, Math.min(rf.width(), rf.height()) / 2f);
+            c.drawRoundRect(rf, rr, rr, pf);
+            int sv = c.save();
+            c.clipRect(b.left, b.top, b.right, b.top + b.height() * 0.55f);
+            c.drawRoundRect(rf, rr, rr, ps);
+            c.restoreToCount(sv);
+            c.drawRoundRect(rf, rr, rr, pb);
+        }
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Fondo con degradado y destellos de color suaves para que el cristal tenga qué reflejar. */
+    static class Backdrop extends Drawable {
+        final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float w = b.width(), h = b.height();
+            p.setShader(new android.graphics.LinearGradient(0, 0, w, h, new int[]{0xFF070A14, 0xFF0B1B33, 0xFF04070D},
+                    null, android.graphics.Shader.TileMode.CLAMP));
+            c.drawRect(b, p);
+            glow(c, w * 0.20f, h * 0.30f, w * 0.45f, 0x553BA0C8);
+            glow(c, w * 0.85f, h * 0.40f, w * 0.40f, 0x44285AC8);
+            glow(c, w * 0.55f, h * 0.55f, w * 0.40f, 0x33C86A28);
+        }
+        void glow(android.graphics.Canvas c, float x, float y, float r, int col) {
+            p.setShader(new android.graphics.RadialGradient(x, y, r, col, col & 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, r, p);
+        }
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
+    }
+
+    int dp(int v) { return Math.round(v * d); }
+    float dp(float v) { return v * d; }
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        d = getResources().getDisplayMetrics().density;
+        prefs = getSharedPreferences("launcher", MODE_PRIVATE);
+        uses = getSharedPreferences("uses", MODE_PRIVATE);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackground(new Backdrop());
+
+        // barra superior (arriba a la derecha): Wi-Fi, Ajustes y hora
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setClipChildren(false); top.setClipToPadding(false);
+        top.setPadding(dp(8), dp(8), dp(8), dp(8));
+        View wb = topButton("wifi", 0xFF0A84C6, () -> start(new Intent(Settings.ACTION_WIFI_SETTINGS)));
+        netDot = new View(this);
+        FrameLayout.LayoutParams ndp = new FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP | Gravity.RIGHT);
+        ndp.topMargin = dp(3); ndp.rightMargin = dp(3);
+        ((FrameLayout) wb).addView(netDot, ndp);
+        top.addView(wb);
+        top.addView(topButton("opts", 0xFF6A5ACD, this::optionsMenu));
+        top.addView(topButton("\u2699", 0xFF5A6B85, () -> start(new Intent(Settings.ACTION_SETTINGS))));
+        TextClock clk = new TextClock(this);
+        clk.setFormat24Hour("HH:mm"); clk.setFormat12Hour("h:mm");
+        clk.setTextColor(Color.WHITE); clk.setTextSize(16); clk.setTypeface(Typeface.DEFAULT_BOLD);
+        clk.setPadding(dp(16), dp(6), dp(16), dp(6));
+        clk.setBackground(new Glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
+        top.addView(clk);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT);
+        cp.topMargin = dp(20); cp.rightMargin = dp(44);
+        root.addView(top, cp);
+        topBar = top;
+
+        notice = text("", 16, 0xFFFFD27F, true);
+        FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
+        np.topMargin = dp(32); np.leftMargin = dp(48);
+        root.addView(notice, np);
+
+        // zona inferior: banda translúcida (apps) y segunda fila asomando (sistema)
+        sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setClipToPadding(false); sv.setClipChildren(false);
+        sv.setSmoothScrollingEnabled(true);
+        LinearLayout col = new LinearLayout(this);
+        content = col;
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setClipChildren(false); col.setClipToPadding(false);
+        col.setPadding(dp(12), dp(0), dp(12), dp(56));
+        sv.addView(col);
+
+        spacer = new View(this);
+        col.addView(spacer, new LinearLayout.LayoutParams(-1, 0));
+        // banda de cristal: solo la primera fila (como tvOS)
+        dockRow = new LinearLayout(this);
+        dockRow.setBackground(new Glass(dp(26), dp(1.2f), 0x2AB4D2FF, 0x0C9BBCFF, false));
+        dockRow.setClipChildren(false); dockRow.setClipToPadding(false);
+        dockRow.setPadding(dp(26), dp(26), dp(26), dp(26));
+        dockRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
+        dlp.leftMargin = dp(40); dlp.rightMargin = dp(40);
+        col.addView(dockRow, dlp);
+        // resto de filas: sin panel, aparecen al deslizar hacia abajo
+        appsRow = new LinearLayout(this);
+        appsRow.setOrientation(LinearLayout.VERTICAL);
+        appsRow.setClipChildren(false); appsRow.setClipToPadding(false);
+        appsRow.setPadding(dp(66), dp(26), dp(0), dp(0));
+        col.addView(appsRow, new LinearLayout.LayoutParams(-1, -2));
+
+        HorizontalScrollView hs2 = new HorizontalScrollView(this);
+        hs2.setHorizontalScrollBarEnabled(false);
+        hs2.setClipToPadding(false); hs2.setClipChildren(false);
+        sysRow = new LinearLayout(this);
+        sysRow.setClipChildren(false); sysRow.setClipToPadding(false);
+        sysRow.setPadding(dp(66), dp(22), dp(66), dp(40));
+        sysRow.setGravity(Gravity.LEFT);
+        hs2.addView(sysRow);
+        col.addView(hs2, new LinearLayout.LayoutParams(-1, -2));
+
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-1, -1);
+        sp.topMargin = 0; sp.bottomMargin = 0;
+        root.addView(sv, sp);
+
+        sv.setOnScrollChangeListener((v, x, y, ox, oy) -> {
+            // la barra superior se desvanece cuando el marco de cristal sube hacia ella
+            float dockTop = dockRow.getTop() - y;
+            float a = Math.max(0f, Math.min(1f, (dockTop - dp(40)) / dp(60)));
+            topBar.setAlpha(a);
+        });
+        kioskView = new FrameLayout(this);
+        kioskView.setBackground(new Backdrop());
+        ((FrameLayout) kioskView).addView(text("Dockly", 26, 0x66FFFFFF, true), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        kioskView.setVisibility(View.GONE);
+        root.addView(kioskView, new FrameLayout.LayoutParams(-1, -1));
+        rootView = root;
+        setContentView(root);
+        rootW = getResources().getDisplayMetrics().widthPixels;
+        rootH = getResources().getDisplayMetrics().heightPixels;
+        root.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or2, ob) -> {
+            int w = r - l, hh = bt - t;
+            if (w > 0 && (w != lastW || hh != lastH)) {
+                lastW = w; lastH = hh; rootW = w; rootH = hh;
+                buildSystem(); buildApps();
+            }
+        });
+        hideBars();
+
+        if (!autoDone) {
+            autoDone = true;
+            if (isDefaultHome()) scheduleAuto();
+            else askDefault();
+        }
+    }
+
+    TextView text(String s, int sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(sp); t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    void hideBars() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+    // ---------- tiles ----------
+    int TW = 150, TH = 100;   // se recalculan según el tamaño de la pantalla
+    int lastW = -1, lastH = -1;
+    static final int TARGET_TILE_DP = 150, GAP_DP = 16;
+
+    int dominant(Drawable ic) {
+        try {
+            android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(24, 24, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas c = new android.graphics.Canvas(bm);
+            ic.setBounds(0, 0, 24, 24); ic.draw(c);
+            long r = 0, g = 0, b = 0, n = 0;
+            for (int y = 0; y < 24; y++) for (int x = 0; x < 24; x++) {
+                int p = bm.getPixel(x, y);
+                if (Color.alpha(p) < 200) continue;
+                r += Color.red(p); g += Color.green(p); b += Color.blue(p); n++;
+            }
+            if (n == 0) return 0xFF3A4A6B;
+            float[] hsv = new float[3];
+            Color.RGBToHSV((int) (r / n), (int) (g / n), (int) (b / n), hsv);
+            hsv[1] = Math.min(1f, hsv[1] * 1.1f); hsv[2] = Math.max(0.35f, Math.min(0.85f, hsv[2]));
+            return Color.HSVToColor(hsv);
+        } catch (Exception e) { return 0xFF3A4A6B; }
+    }
+
+    View tile(Drawable icon, Drawable banner, int color, String label, boolean badge, Runnable click, Runnable longClick) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.setFocusable(true); t.setClickable(true); t.setLongClickable(longClick != null);
+        t.setClipChildren(false);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(TW), -2);
+        tp.rightMargin = dp(GAP_DP);
+        t.setLayoutParams(tp);
+
+        FrameLayout card = new FrameLayout(this);
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setCornerRadius(dp(12)); cbg.setColor(color);
+        card.setBackground(cbg);
+        card.setClipToOutline(true);
+        card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(12));
+            }
+        });
+        ImageView iv = new ImageView(this);
+        if (banner != null) {
+            // carátula de TV: si es ~16:9 llena la ficha exacta; si no, se centra y se rellena el borde con su color
+            float bw = Math.max(1, banner.getIntrinsicWidth()), bh = Math.max(1, banner.getIntrinsicHeight());
+            float ratio = (bw / bh) / ((float) TW / TH);
+            if (Math.abs(ratio - 1f) < 0.12f) {
+                iv.setScaleType(ImageView.ScaleType.FIT_XY);
+            } else {
+                int bc = dominant(banner);
+                int bd = Color.argb(255, (int) (Color.red(bc) * 0.6f), (int) (Color.green(bc) * 0.6f), (int) (Color.blue(bc) * 0.6f));
+                card.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{bc, bd}));
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            }
+            iv.setImageDrawable(banner);
+            card.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        } else {
+            int dark = Color.argb(255, (int) (Color.red(color) * 0.55f), (int) (Color.green(color) * 0.55f), (int) (Color.blue(color) * 0.55f));
+            GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{color, dark});
+            card.setBackground(gd);
+            if (android.os.Build.VERSION.SDK_INT >= 26 && icon instanceof android.graphics.drawable.AdaptiveIconDrawable) {
+                // icono adaptable sin máscara redonda: fondo a sangre y primer plano centrado (rectangular)
+                android.graphics.drawable.AdaptiveIconDrawable ad = (android.graphics.drawable.AdaptiveIconDrawable) icon;
+                ImageView bgv = new ImageView(this);
+                bgv.setImageDrawable(ad.getBackground());
+                bgv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                card.addView(bgv, new FrameLayout.LayoutParams(-1, -1));
+                iv.setImageDrawable(ad.getForeground());
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                card.addView(iv, new FrameLayout.LayoutParams(dp(TH * 9 / 10), dp(TH * 9 / 10), Gravity.CENTER));
+            } else {
+                iv.setImageDrawable(icon);
+                int sz = dp(TH * 6 / 10);
+                card.addView(iv, new FrameLayout.LayoutParams(sz, sz, Gravity.CENTER));
+            }
+        }
+        if (badge) {
+            TextView b = text("INICIO", 9, Color.BLACK, true);
+            b.setPadding(dp(6), dp(1), dp(6), dp(1));
+            GradientDrawable bb = new GradientDrawable(); bb.setCornerRadius(dp(8)); bb.setColor(0xFFFFD27F);
+            b.setBackground(bb);
+            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT);
+            bp.topMargin = dp(6); bp.rightMargin = dp(6);
+            card.addView(b, bp);
+        }
+        TextView lb = text(label, 13, Color.WHITE, true);
+        lb.setGravity(Gravity.CENTER); lb.setSingleLine(true);
+        lb.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        lb.setPadding(dp(8), dp(14), dp(8), dp(8));
+        lb.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
+        lb.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0xCC000000}));
+        lb.setAlpha(0f);
+        card.addView(lb, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        card.setForeground(new Glass(dp(12), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
+        t.addView(card, new LinearLayout.LayoutParams(dp(TW), dp(TH)));
+        t.setDefaultFocusHighlightEnabled(false);
+
+        t.setOnFocusChangeListener((v, f) -> {
+            v.animate().scaleX(f ? 1.2f : 1f).scaleY(f ? 1.2f : 1f)
+                    .setDuration(150).start();
+            lb.animate().alpha(f ? 1f : 0f).setDuration(150).start();
+            if (f) {
+                if (Integer.valueOf(0).equals(v.getTag())) sv.smoothScrollTo(0, 0);
+                else {   // muestra la ficha ampliada completa, con margen arriba y abajo
+                    android.graphics.Rect r = new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight());
+                    content.offsetDescendantRectToMyCoords(v, r);
+                    int m = dp(TH / 5 + 28);
+                    r.top -= m; r.bottom += m;
+                    sv.requestChildRectangleOnScreen(content, r, false);
+                }
+            }
+            card.setForeground(f ? new Glass(dp(12), dp(2.5f), 0x00FFFFFF, 0x00FFFFFF, true) : new Glass(dp(12), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
+        });
+        t.setOnClickListener(v -> click.run());
+        if (longClick != null) t.setOnLongClickListener(v -> { longClick.run(); return true; });
+        return t;
+    }
+
+    Drawable ring() {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(18)); g.setStroke(dp(2), 0xAAFFFFFF); g.setColor(Color.TRANSPARENT);
+        return g;
+    }
+
+    Drawable glyph(String ch) {
+        final boolean power = ch.equals("\u23FB");
+        final boolean wifi = ch.equals("wifi");
+        final boolean gear = ch.equals("\u2699");
+        final boolean opts = ch.equals("opts");
+        return new Drawable() {
+            final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            { p.setColor(Color.WHITE); p.setTextAlign(android.graphics.Paint.Align.CENTER); p.setTextSize(dp(40)); }
+            @Override public void draw(android.graphics.Canvas c) {
+                android.graphics.Rect r = getBounds();
+                if (wifi) {
+                    p.setStyle(android.graphics.Paint.Style.STROKE);
+                    p.setStrokeWidth(Math.max(2f, r.width() * 0.09f)); p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                    float cx = r.centerX(), cy = r.centerY() + r.height() * 0.28f;
+                    for (int i = 1; i <= 3; i++) {
+                        float rad = r.width() * 0.19f * i;
+                        c.drawArc(new android.graphics.RectF(cx - rad, cy - rad, cx + rad, cy + rad), -135, 90, false, p);
+                    }
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    c.drawCircle(cx, cy - r.width() * 0.02f, r.width() * 0.07f, p);
+                } else if (opts) {
+                    p.setStyle(android.graphics.Paint.Style.STROKE);
+                    p.setStrokeWidth(Math.max(2f, r.width() * 0.08f)); p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                    float cx = r.centerX(), cy = r.centerY(), w = r.width() * 0.36f, dy = r.height() * 0.27f;
+                    float[] kn = {-0.35f, 0.3f, -0.1f};
+                    for (int i = 0; i < 3; i++) {
+                        float y = cy + (i - 1) * dy;
+                        p.setStyle(android.graphics.Paint.Style.STROKE);
+                        c.drawLine(cx - w, y, cx + w, y, p);
+                        p.setStyle(android.graphics.Paint.Style.FILL);
+                        c.drawCircle(cx + kn[i] * w * 2f, y, r.width() * 0.09f, p);
+                    }
+                } else if (gear) {
+                    float cx = r.centerX(), cy = r.centerY(), R = Math.min(r.width(), r.height()) * 0.42f;
+                    android.graphics.Path path = new android.graphics.Path();
+                    path.addCircle(cx, cy, R * 0.74f, android.graphics.Path.Direction.CW);
+                    for (int i = 0; i < 8; i++) {
+                        android.graphics.Path tooth = new android.graphics.Path();
+                        tooth.addRoundRect(new android.graphics.RectF(cx - R * 0.17f, cy - R, cx + R * 0.17f, cy - R * 0.5f),
+                                R * 0.06f, R * 0.06f, android.graphics.Path.Direction.CW);
+                        android.graphics.Matrix m = new android.graphics.Matrix();
+                        m.postRotate(i * 45f, cx, cy);
+                        tooth.transform(m);
+                        path.op(tooth, android.graphics.Path.Op.UNION);
+                    }
+                    android.graphics.Path hole = new android.graphics.Path();
+                    hole.addCircle(cx, cy, R * 0.32f, android.graphics.Path.Direction.CW);
+                    path.op(hole, android.graphics.Path.Op.DIFFERENCE);
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    c.drawPath(path, p);
+                } else if (power) {
+                    p.setStyle(android.graphics.Paint.Style.STROKE);
+                    p.setStrokeWidth(dp(5)); p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                    float cx = r.centerX(), cy = r.centerY(), rad = r.width() * 0.34f;
+                    c.drawArc(new android.graphics.RectF(cx - rad, cy - rad, cx + rad, cy + rad), -50, 280, false, p);
+                    c.drawLine(cx, cy - rad * 1.15f, cx, cy - rad * 0.1f, p);
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                } else {
+                    c.drawText(ch, r.centerX(), r.centerY() + dp(14), p);
+                }
+            }
+            @Override public void setAlpha(int a) { }
+            @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+            @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        };
+    }
+
+    View topButton(String glyphKey, int color, Runnable click) {
+        final int R = 10;                       // misma lógica que las fichas: esquinas rectas suaves
+        FrameLayout card = new FrameLayout(this);
+        int dark = Color.argb(255, (int) (Color.red(color) * 0.55f), (int) (Color.green(color) * 0.55f), (int) (Color.blue(color) * 0.55f));
+        GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{color, dark});
+        gd.setCornerRadius(dp(R));
+        card.setBackground(gd);
+        card.setClipToOutline(true);
+        card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(R));
+            }
+        });
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(glyph(glyphKey));
+        card.addView(iv, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
+        card.setForeground(new Glass(dp(R), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
+        card.setFocusable(true); card.setClickable(true);
+        card.setDefaultFocusHighlightEnabled(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(46), dp(34));
+        lp.rightMargin = dp(12);
+        card.setLayoutParams(lp);
+        card.setOnFocusChangeListener((v, f) -> {
+            card.setForeground(f ? new Glass(dp(R), dp(2.5f), 0x00FFFFFF, 0x00FFFFFF, true)
+                                 : new Glass(dp(R), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
+            v.animate().scaleX(f ? 1.2f : 1f).scaleY(f ? 1.2f : 1f).setDuration(150).start();
+            if (f) sv.smoothScrollTo(0, 0);
+        });
+        card.setOnClickListener(v -> click.run());
+        return card;
+    }
+
+    /** Calcula columnas y tamaño de ficha para llenar el ancho disponible. Devuelve columnas. */
+    int computeGrid() {
+        int widthDp = Math.round(rootW / d);
+        int avail = widthDp - 2 * (12 + 40) - 2 * 26;                       // márgenes de la banda
+        int cols = Math.max(2, Math.round((float) (avail + GAP_DP) / (TARGET_TILE_DP + GAP_DP)));
+        TW = Math.max(90, (avail - (cols - 1) * GAP_DP) / cols);
+        TH = TW * 9 / 16;                                    // formato TV 16:9 (banner 320x180)
+        if (spacer != null && rootH > 0) {
+            int sp = Math.max(0, rootH - dp(TH + 52 + 70 + 16));   // banda abajo, 2.ª fila asoma
+            ViewGroup.LayoutParams lp = spacer.getLayoutParams();
+            if (lp.height != sp) { lp.height = sp; spacer.setLayoutParams(lp); }
+        }
+        return cols;
+    }
+
+    void buildSystem() {
+        computeGrid();
+        sysRow.removeAllViews();
+        if (POWER_MENU_ENABLED)
+            sysRow.addView(tile(glyph("⏻"), null, 0xFFC0392B, "Apagar / Reiniciar", false, this::powerMenu, null));
+        if (!prefs.getStringSet("hidden", Collections.<String>emptySet()).isEmpty()) {
+            sysRow.addView(tile(glyph("\u21BA"), null, 0xFF5A6B85, "Mostrar apps ocultas", false, () -> {
+                prefs.edit().remove("hidden").apply();
+                buildSystem(); buildApps();
+            }, null));
+        }
+    }
+
+    List<ResolveInfo> queryApps() {
+        PackageManager pm = getPackageManager();
+        Map<String, ResolveInfo> m = new LinkedHashMap<>();
+        for (String cat : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+            Intent i = new Intent(Intent.ACTION_MAIN).addCategory(cat);
+            for (ResolveInfo r : pm.queryIntentActivities(i, 0)) {
+                String p = r.activityInfo.packageName;
+                if (p.equals(getPackageName()) || m.containsKey(p) || ALWAYS_HIDDEN.contains(p)
+                        || prefs.getStringSet("hidden", Collections.<String>emptySet()).contains(p)) continue;
+                m.put(p, r);
+            }
+        }
+        List<ResolveInfo> l = new ArrayList<>(m.values());
+        final PackageManager fpm = pm;
+        final List<String> pins = getPins();
+        Collections.sort(l, (a, c) -> {
+            String pa = a.activityInfo.packageName, pc = c.activityInfo.packageName;
+            int ia = pins.indexOf(pa), ic = pins.indexOf(pc);           // fijadas a mano, primero y en su orden
+            if (ia >= 0 || ic >= 0) { if (ia < 0) return 1; if (ic < 0) return -1; return ia - ic; }
+            int ua = uses.getInt("n_" + pa, 0), uc = uses.getInt("n_" + pc, 0);
+            if (ua != uc) return uc - ua;                              // más usadas primero
+            long ta = uses.getLong("t_" + pa, 0), tc = uses.getLong("t_" + pc, 0);
+            if (ta != tc) return ta < tc ? 1 : -1;                     // empate: la usada más recientemente
+            return a.loadLabel(fpm).toString().compareToIgnoreCase(c.loadLabel(fpm).toString());
+        });
+        return l;
+    }
+
+    void buildApps() {
+        PackageManager pm = getPackageManager();
+        List<ResolveInfo> apps = queryApps();
+        lastCount = apps.size();
+        StringBuilder sig = new StringBuilder();
+        for (ResolveInfo r0 : apps) sig.append(r0.activityInfo.packageName).append('|');
+        lastOrder = sig.toString();
+        String def = prefs.getString("auto", null);
+        appsRow.removeAllViews(); dockRow.removeAllViews();
+        int cols = computeGrid();
+        LinearLayout cur = null;
+        int idx = 0;
+        for (ResolveInfo r : apps) {
+            if (idx % cols == 0) {
+                if (idx == 0) cur = dockRow;
+                else {
+                    cur = new LinearLayout(this);
+                    cur.setClipChildren(false); cur.setClipToPadding(false);
+                    cur.setPadding(0, 0, 0, dp(26));
+                    appsRow.addView(cur);
+                }
+            }
+            idx++;
+            final String pkg = r.activityInfo.packageName;
+            final String lbl = r.loadLabel(pm).toString();
+            Drawable ic = r.loadIcon(pm);
+            Drawable bn = r.activityInfo.loadBanner(pm);
+            if (bn == null) bn = r.activityInfo.applicationInfo.loadBanner(pm);
+            Drawable custom = loadCover(pkg);
+            if (custom != null) bn = custom;
+            View tv = tile(ic, bn, dominant(ic), lbl, pkg.equals(def), () -> launch(pkg),
+                    () -> appMenu(pkg, lbl));
+            tv.setTag(cur == dockRow ? 0 : 1);
+            cur.addView(tv);
+        }
+        for (int i = -1; i < appsRow.getChildCount(); i++) {
+            ViewGroup row = i < 0 ? dockRow : (ViewGroup) appsRow.getChildAt(i);
+            int n = row.getChildCount();
+            if (n > 0 && row.getChildAt(n - 1).getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                ((LinearLayout.LayoutParams) row.getChildAt(n - 1).getLayoutParams()).rightMargin = 0;
+            }
+        }
+        if (apps.isEmpty()) dockRow.addView(text("No hay aplicaciones instaladas", 16, 0xAAFFFFFF, false));
+        if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
+    }
+
+    void start(Intent i) {
+        try { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); }
+        catch (Exception e) { Toast.makeText(this, "No disponible en este equipo", Toast.LENGTH_SHORT).show(); }
+    }
+
+    void launch(String pkg) { launch(pkg, true); }
+
+    void launch(String pkg, boolean count) {
+        if (count) uses.edit().putInt("n_" + pkg, uses.getInt("n_" + pkg, 0) + 1)
+                .putLong("t_" + pkg, System.currentTimeMillis()).apply();
+        Intent i = getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
+        if (i == null) i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i != null) start(i);
+    }
+
+    // ---------- launcher predeterminado ----------
+    boolean isDefaultHome() {
+        boolean res;
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.app.role.RoleManager rm = (android.app.role.RoleManager) getSystemService(ROLE_SERVICE);
+                if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)) {
+                    res = rm.isRoleHeld(android.app.role.RoleManager.ROLE_HOME);
+                    android.util.Log.d("Dockly", "isDefaultHome(role)=" + res);
+                    return res;
+                }
+            }
+        } catch (Exception e) { android.util.Log.d("Dockly", "role check failed " + e); }
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo r = getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
+        res = r != null && getPackageName().equals(r.activityInfo.packageName);
+        android.util.Log.d("Dockly", "isDefaultHome(resolve)=" + res);
+        return res;
+    }
+
+    void askDefault() {
+        android.util.Log.d("Dockly", "askDefault noAsk=" + prefs.getBoolean("noAskHome", false));
+        if (prefs.getBoolean("noAskHome", false)) { scheduleAuto(); return; }
+        askingDefault = true;
+        new AlertDialog.Builder(this)
+                .setTitle("¿Usar Dockly Launcher como inicio?")
+                .setMessage("Se abrirá al encender el equipo y al pulsar el botón Home.")
+                .setPositiveButton("Sí", (d, w) -> requestDefaultHome())
+                .setNegativeButton("Ahora no", (d, w) -> scheduleAuto())
+                .setNeutralButton("No volver a preguntar", (d, w) -> {
+                    prefs.edit().putBoolean("noAskHome", true).apply(); scheduleAuto();
+                })
+                .setOnCancelListener(d -> scheduleAuto())
+                .setOnDismissListener(d -> askingDefault = false)
+                .show();
+    }
+
+    void requestDefaultHome() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.app.role.RoleManager rm = (android.app.role.RoleManager) getSystemService(ROLE_SERVICE);
+                if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)) {
+                    startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME), 77);
+                    return;
+                }
+            }
+            start(new Intent(Settings.ACTION_HOME_SETTINGS));
+        } catch (Exception e) {
+            try { start(new Intent(Settings.ACTION_HOME_SETTINGS)); }
+            catch (Exception e2) { Toast.makeText(this, "Elige el launcher al pulsar Home", Toast.LENGTH_LONG).show(); }
+        }
+    }
+
+    // ---------- orden manual (fijadas) ----------
+    List<String> getPins() {
+        String v = prefs.getString("pins", "");
+        List<String> l = new ArrayList<>();
+        if (!v.isEmpty()) for (String x : v.split(",")) if (!x.isEmpty()) l.add(x);
+        return l;
+    }
+    void savePins(List<String> l) {
+        StringBuilder sb = new StringBuilder();
+        for (String x : l) { if (sb.length() > 0) sb.append(','); sb.append(x); }
+        prefs.edit().putString("pins", sb.toString()).apply();
+        buildApps();
+    }
+
+    // ---------- carátula propia ----------
+    Drawable loadCover(String pkg) {
+        File f = new File(getFilesDir(), "cover_" + pkg + ".png");
+        if (!f.exists()) {
+            File dir = getExternalFilesDir("covers");
+            if (dir != null) for (String ext : new String[]{".png", ".jpg", ".jpeg", ".webp"}) {
+                File e = new File(dir, pkg + ext);
+                if (e.exists()) { f = e; break; }
+            }
+        }
+        if (!f.exists()) return null;
+        Bitmap bm = BitmapFactory.decodeFile(f.getAbsolutePath());
+        return bm == null ? null : new android.graphics.drawable.BitmapDrawable(getResources(), bm);
+    }
+
+    void pickCover(String pkg) {
+        coverPkg = pkg;
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+            startActivityForResult(i, 88);
+        } catch (Exception e) {
+            File dir = getExternalFilesDir("covers");
+            new AlertDialog.Builder(this).setTitle("Carátula propia")
+                    .setMessage("Este equipo no tiene selector de imágenes.\n\nCopia una imagen (16:9, PNG o JPG) con el nombre:\n" + pkg
+                            + ".png\n\nen la carpeta:\n" + (dir == null ? "(no disponible)" : dir.getAbsolutePath()))
+                    .setPositiveButton("Entendido", null).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == 88 && res == RESULT_OK && data != null && data.getData() != null && coverPkg != null) {
+            try (InputStream in = getContentResolver().openInputStream(data.getData())) {
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384]; int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                byte[] raw = bo.toByteArray();
+                BitmapFactory.Options o = new BitmapFactory.Options(); o.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
+                BitmapFactory.Options o2 = new BitmapFactory.Options();
+                o2.inSampleSize = Math.max(1, o.outWidth / 1280);
+                Bitmap bm = BitmapFactory.decodeByteArray(raw, 0, raw.length, o2);
+                try (FileOutputStream fo = new FileOutputStream(new File(getFilesDir(), "cover_" + coverPkg + ".png"))) {
+                    bm.compress(Bitmap.CompressFormat.PNG, 100, fo);
+                }
+                buildApps();
+            } catch (Exception e) {
+                Toast.makeText(this, "No se pudo usar esa imagen", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    // ---------- menú de una app ----------
+    void appMenu(String pkg, String lbl) {
+        final boolean isDef = pkg.equals(prefs.getString("auto", null));
+        final List<String> pins = getPins();
+        final int pi = pins.indexOf(pkg);
+        final List<String> names = new ArrayList<>();
+        final List<Runnable> acts = new ArrayList<>();
+        names.add(isDef ? "Quitar inicio automático" : "Abrir al iniciar el sistema");
+        acts.add(() -> { if (isDef) prefs.edit().remove("auto").apply(); else prefs.edit().putString("auto", pkg).apply(); buildApps(); onUserInput(); });
+        names.add("Abrir ahora"); acts.add(() -> launch(pkg));
+        if (pi < 0) { names.add("Fijar al inicio"); acts.add(() -> { List<String> l = getPins(); l.add(pkg); savePins(l); }); }
+        else {
+            if (pi > 0) { names.add("Mover antes"); acts.add(() -> { List<String> l = getPins(); Collections.swap(l, pi, pi - 1); savePins(l); }); }
+            if (pi < pins.size() - 1) { names.add("Mover después"); acts.add(() -> { List<String> l = getPins(); Collections.swap(l, pi, pi + 1); savePins(l); }); }
+            names.add("Quitar fijado"); acts.add(() -> { List<String> l = getPins(); l.remove(pkg); savePins(l); });
+        }
+        names.add("Elegir carátula…"); acts.add(() -> pickCover(pkg));
+        if (new File(getFilesDir(), "cover_" + pkg + ".png").exists()) {
+            names.add("Quitar carátula"); acts.add(() -> { new File(getFilesDir(), "cover_" + pkg + ".png").delete(); buildApps(); });
+        }
+        names.add("Ocultar de la lista");
+        acts.add(() -> {
+            Set<String> hs = new HashSet<>(prefs.getStringSet("hidden", Collections.<String>emptySet()));
+            hs.add(pkg);
+            prefs.edit().putStringSet("hidden", hs).apply();
+            buildSystem(); buildApps();
+        });
+        names.add("Cancelar"); acts.add(() -> { });
+        new AlertDialog.Builder(this).setTitle(lbl).setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
+    }
+
+    // ---------- opciones del launcher ----------
+    void optionsMenu() {
+        final boolean wd = prefs.getBoolean("watchdog", true), kk = prefs.getBoolean("kiosk", false);
+        final List<String> names = new ArrayList<>();
+        final List<Runnable> acts = new ArrayList<>();
+        names.add("Abrir tienda"); acts.add(() -> {
+            if (prefs.getString("catalogUrl", "").trim().isEmpty()) catalogUrlDialog(true);
+            else start(new Intent(this, StoreActivity.class));
+        });
+        names.add("Vigilante de la app de inicio: " + (wd ? "ACTIVADO" : "desactivado"));
+        acts.add(() -> { prefs.edit().putBoolean("watchdog", !wd).apply(); onUserInput(); optionsMenu(); });
+        names.add("Modo kiosco: " + (kk ? "ACTIVADO" : "desactivado"));
+        acts.add(() -> {
+            if (!kk && autoPkg() == null) {
+                Toast.makeText(this, "Primero marca una app con «Abrir al iniciar el sistema»", Toast.LENGTH_LONG).show();
+            } else {
+                prefs.edit().putBoolean("kiosk", !kk).apply();
+                unlocked = true;
+                onUserInput();
+                if (!kk) Toast.makeText(this, "Kiosco activo. Se bloqueará tras 1 min sin uso. Para abrir el menú: Atrás ×10", Toast.LENGTH_LONG).show();
+                optionsMenu();
+            }
+        });
+        names.add("Información de red"); acts.add(this::networkInfo);
+        if (!prefs.getStringSet("hidden", Collections.<String>emptySet()).isEmpty()) {
+            names.add("Mostrar apps ocultas");
+            acts.add(() -> { prefs.edit().remove("hidden").apply(); buildSystem(); buildApps(); });
+        }
+        names.add("Cerrar"); acts.add(() -> { });
+        new AlertDialog.Builder(this).setTitle("Opciones").setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
+    }
+
+    void catalogUrlDialog(final boolean thenOpen) {
+        final EditText et = new EditText(this);
+        et.setSingleLine(true); et.setText(prefs.getString("catalogUrl", ""));
+        et.setHint("ID de la hoja (o su enlace). «demo» = ejemplo");
+        new AlertDialog.Builder(this).setTitle("ID de Google Sheet del catálogo").setView(et)
+                .setPositiveButton("Guardar", (dlg, w) -> {
+                    String v = et.getText().toString().trim();
+                    prefs.edit().putString("catalogUrl", v).apply();
+                    if (thenOpen && !v.isEmpty()) start(new Intent(this, StoreActivity.class)); else optionsMenu();
+                })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    // ---------- red ----------
+    void refreshNet() {
+        int col = 0xFFE5484D;                       // rojo: sin red
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            Network n = cm.getActiveNetwork();
+            NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+            if (nc != null && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+                col = nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? 0xFF30D158 : 0xFFFFB020;   // verde / ámbar
+        } catch (Exception ignored) { }
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL); g.setColor(col); g.setStroke(dp(1), 0xAA000000);
+        if (netDot != null) netDot.setBackground(g);
+    }
+
+    void networkInfo() {
+        String tipo = "Sin conexión", ip = "-", estado = "Sin red";
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            Network n = cm.getActiveNetwork();
+            if (n != null) {
+                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc != null) {
+                    if (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) tipo = "Wi-Fi";
+                    else if (nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) tipo = "Ethernet";
+                    else if (nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) tipo = "Datos móviles";
+                    else tipo = "Otra";
+                    estado = nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? "Con internet"
+                            : nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ? "Conectada, sin internet verificado" : "Sin internet";
+                }
+                LinkProperties lp = cm.getLinkProperties(n);
+                if (lp != null) for (LinkAddress la : lp.getLinkAddresses())
+                    if (la.getAddress() instanceof java.net.Inet4Address && !la.getAddress().isLoopbackAddress()) { ip = la.getAddress().getHostAddress(); break; }
+            }
+        } catch (Exception ignored) { }
+        new AlertDialog.Builder(this).setTitle("Información de red")
+                .setMessage("Conexión: " + tipo + "\nEstado: " + estado + "\nIP: " + ip)
+                .setPositiveButton("Cerrar", null).show();
+    }
+
+    // ---------- vigilante y kiosco ----------
+    String autoPkg() {
+        String pkg = prefs.getString("auto", null);
+        if (pkg == null) return null;
+        PackageManager pm = getPackageManager();
+        return (pm.getLaunchIntentForPackage(pkg) != null || pm.getLeanbackLaunchIntentForPackage(pkg) != null) ? pkg : null;
+    }
+
+    boolean kioskLocked() { return prefs.getBoolean("kiosk", false) && autoPkg() != null && !unlocked; }
+
+    void applyKiosk() {
+        boolean locked = kioskLocked();
+        kioskView.setVisibility(locked ? View.VISIBLE : View.GONE);
+        int vis = locked ? View.INVISIBLE : View.VISIBLE;
+        sv.setVisibility(vis); topBar.setVisibility(vis); notice.setVisibility(vis);
+    }
+
+    void arm(long ms) {
+        disarm();
+        final String pkg = autoPkg();
+        if (pkg == null) return;
+        relaunch = () -> { relaunch = null; notice.setText(""); unlocked = false; launch(pkg, false); };
+        h.postDelayed(relaunch, ms);
+    }
+
+    void disarm() { if (relaunch != null) { h.removeCallbacks(relaunch); relaunch = null; } }
+
+    void scheduleAuto() {
+        final String pkg = autoPkg();
+        if (pkg == null) return;
+        String name = pkg;
+        try { name = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)).toString(); }
+        catch (Exception ignored) { }
+        if (!kioskLocked()) notice.setText("Abriendo " + name + " en unos segundos… pulsa cualquier botón para cancelar");
+        arm(kioskLocked() ? HOLD_KIOSK_MS : AUTO_DELAY_MS);
+    }
+
+    /** Cualquier tecla o toque: cancela la cuenta atrás y reinicia el temporizador de inactividad. */
+    void onUserInput() {
+        if (autoPkg() == null) { disarm(); return; }
+        if (kioskLocked()) { arm(HOLD_KIOSK_MS); return; }          // da tiempo a completar Atrás ×10
+        notice.setText("");
+        if (prefs.getBoolean("watchdog", true) || prefs.getBoolean("kiosk", false)) arm(IDLE_MS);
+        else disarm();
+    }
+
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) onUserInput();
+        return super.dispatchKeyEvent(e);
+    }
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        if (e.getAction() == MotionEvent.ACTION_DOWN) onUserInput();
+        return super.dispatchTouchEvent(e);
+    }
+
+    // ---------- power ----------
+    void powerMenu() {
+        new AlertDialog.Builder(this).setTitle("Energía")
+                .setItems(new String[]{"Apagar", "Reiniciar", "Menú de energía del sistema", "Cancelar"}, (dlg, w) -> {
+                    if (w == 0) power("reboot -p", true);
+                    else if (w == 1) power("reboot", false);
+                    else if (w == 2) systemPowerDialog();
+                }).show();
+    }
+
+    void power(String cmd, boolean off) {
+        new Thread(() -> {
+            boolean ok = false;
+            try {
+                Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+                ok = p.waitFor() == 0;
+            } catch (Exception ignored) { }
+            if (!ok) {
+                try {
+                    Process p = Runtime.getRuntime().exec(new String[]{"su", "0", cmd.split(" ")[0], cmd.contains("-p") ? "-p" : ""});
+                    ok = p.waitFor() == 0;
+                } catch (Exception ignored) { }
+            }
+            if (!ok) h.post(this::systemPowerDialog);
+        }).start();
+    }
+
+    void systemPowerDialog() {
+        PowerService s = PowerService.instance;
+        if (s != null) {
+            s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG);
+        } else {
+            Toast.makeText(this, "Activa «Dockly Launcher» en Accesibilidad para usar el apagado", Toast.LENGTH_LONG).show();
+            start(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        hideBars();
+        List<ResolveInfo> now = queryApps();
+        StringBuilder sg = new StringBuilder();
+        for (ResolveInfo r0 : now) sg.append(r0.activityInfo.packageName).append('|');
+        if (lastCount != now.size() || !sg.toString().equals(lastOrder)) buildApps();
+        h.removeCallbacks(netPoll); netPoll.run();
+        applyKiosk();
+        if (relaunch == null && !askingDefault && autoPkg() != null) {
+            if (kioskLocked()) arm(HOLD_KIOSK_MS);
+            else if (prefs.getBoolean("watchdog", true) || prefs.getBoolean("kiosk", false)) arm(RESUME_MS);
+        }
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        disarm();                          // mientras otra app está al frente no hay vigilancia
+        h.removeCallbacks(netPoll);
+    }
+
+    @Override public void onBackPressed() {
+        long t = android.os.SystemClock.uptimeMillis();
+        if (t - lastBack > KIOSK_WINDOW_MS) backTaps = 0;
+        lastBack = t; backTaps++;
+        if (kioskLocked() && backTaps >= KIOSK_TAPS) {
+            backTaps = 0; unlocked = true;
+            applyKiosk(); arm(IDLE_MS);
+            Toast.makeText(this, "Menú abierto", Toast.LENGTH_SHORT).show();
+        }
+        /* es el inicio: Atrás no sale */
+    }
+}
