@@ -829,6 +829,8 @@ public class MainActivity extends Activity {
     }
 
     android.app.Dialog panelDlg; FrameLayout panelRoot; LinearLayout panelCats, panelItems;
+    View panelBody, panelTitle, panelVer; TextView panelHint, panelFullHint; boolean fullPreview; long fullSince;
+    final Runnable endFull = () -> exitFullPreview();
     final List<String> pcNames = new ArrayList<>(); final List<List<Row>> pcRows = new ArrayList<>(); int pcSel = 0;
 
     boolean previewing = false;
@@ -843,6 +845,24 @@ public class MainActivity extends Activity {
         if (panelRoot == null) return;
         previewing = true;
         panelRoot.setBackground(Themes.make(getFilesDir(), prefs, null, id));
+    }
+
+    void enterFullPreview() {
+        if (panelRoot == null || fullPreview) return;
+        fullPreview = true; fullSince = android.os.SystemClock.uptimeMillis();
+        panelBody.setVisibility(View.GONE); panelTitle.setVisibility(View.GONE); panelVer.setVisibility(View.GONE); panelHint.setVisibility(View.GONE);
+        panelFullHint.setVisibility(View.VISIBLE);
+        h.removeCallbacks(endFull); h.postDelayed(endFull, 12000);
+    }
+
+    void exitFullPreview() {
+        h.removeCallbacks(endFull);
+        if (!fullPreview) return;
+        fullPreview = false;
+        if (panelBody == null) return;
+        panelBody.setVisibility(View.VISIBLE); panelTitle.setVisibility(View.VISIBLE); panelVer.setVisibility(View.VISIBLE);
+        panelFullHint.setVisibility(View.GONE);
+        panelHint.setVisibility(pcSel < pcNames.size() && "Apariencia".equals(pcNames.get(pcSel)) ? View.VISIBLE : View.GONE);
     }
 
     void restoreBackdrop() {
@@ -946,16 +966,28 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         tp.setMargins(dp(48), dp(26), 0, 0);
         root.addView(title, tp);
+        panelTitle = title;
         TextView ver = text("Dockly " + BuildConfig.VERSION_NAME, 13, 0x99FFFFFF, false);
         FrameLayout.LayoutParams vp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         vp.setMargins(0, dp(38), dp(48), 0);
         root.addView(ver, vp);
+        panelVer = ver;
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, -1);
         bp.setMargins(dp(48), dp(84), dp(48), dp(36));
         root.addView(body, bp);
+        panelBody = body;
+        panelHint = text("Mantén OK sobre un tema para verlo a pantalla completa", 13, 0xAAFFFFFF, false);
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        hp.setMargins(0, 0, 0, dp(10));
+        root.addView(panelHint, hp);
+        panelFullHint = text("Pulsa cualquier botón para volver", 16, 0xCCFFFFFF, true);
+        panelFullHint.setVisibility(View.GONE);
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        fp.setMargins(0, 0, 0, dp(28));
+        root.addView(panelFullHint, fp);
 
         panelCats = new LinearLayout(this);
         panelCats.setOrientation(LinearLayout.VERTICAL);
@@ -976,7 +1008,12 @@ public class MainActivity extends Activity {
         body.addView(sc, il);
 
         panelDlg.setContentView(root);
-        panelDlg.setOnDismissListener(d -> { panelDlg = null; panelRoot = null; panelCats = null; panelItems = null; });
+        panelDlg.setOnKeyListener((d, code, ev) -> {
+            if (!fullPreview) return false;
+            if (ev.getAction() == android.view.KeyEvent.ACTION_DOWN && ev.getRepeatCount() == 0 && android.os.SystemClock.uptimeMillis() - fullSince > 400) exitFullPreview();
+            return true;                                   // mientras dura la vista completa, ninguna tecla llega al panel
+        });
+        panelDlg.setOnDismissListener(d -> { h.removeCallbacks(endFull); fullPreview = false; panelDlg = null; panelRoot = null; panelCats = null; panelItems = null; });
         pcSel = 0;
         refreshPanel(-1);
         panelDlg.show();
@@ -1016,6 +1053,7 @@ public class MainActivity extends Activity {
 
     void fillItems() {
         if (panelItems == null) return;
+        if (panelHint != null && !fullPreview) panelHint.setVisibility(pcSel < pcNames.size() && "Apariencia".equals(pcNames.get(pcSel)) ? View.VISIBLE : View.GONE);
         panelItems.removeAllViews();
         if (pcSel < 0 || pcSel >= pcRows.size()) return;
         final List<Row> rows = pcRows.get(pcSel);
@@ -1049,6 +1087,7 @@ public class MainActivity extends Activity {
                 r.act.run();
                 if (!r.closes) refreshPanel(idx);
             });
+            if (r.onFocus != null) row.setOnLongClickListener(v -> { enterFullPreview(); return true; });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.setMargins(0, dp(2), 0, dp(2));
             panelItems.addView(row, lp);
