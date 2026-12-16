@@ -3,6 +3,7 @@ package com.dockly.launcher;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -730,6 +731,7 @@ public class MainActivity extends Activity {
     @android.annotation.SuppressLint("ThreadConstraint")
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (IdFile.result(this, prefs, req, res, data, this::optionsMenu)) return;
         if (req == 89 && res == RESULT_OK && data != null && data.getData() != null) { saveWallpaper(data); return; }
         if (req == 88 && res == RESULT_OK && data != null && data.getData() != null && coverPkg != null) {
             try (InputStream in = getContentResolver().openInputStream(data.getData())) {
@@ -958,6 +960,7 @@ public class MainActivity extends Activity {
             String u = prefs.getString("catalogUrl", "").trim();
             return u.isEmpty() ? "sin configurar" : (u.length() > 14 ? u.substring(0, 12) + "…" : u);
         }, () -> catalogUrlDialog(false), false));
+        lib.add(new Row("Importar ID desde archivo", "Lee un archivo .idsx (por ejemplo desde una USB) y configura la hoja", () -> "", () -> IdFile.pick(this), false));
         addCat("Biblioteca", lib);
 
         List<Row> gm = new ArrayList<>();
@@ -1224,6 +1227,25 @@ public class MainActivity extends Activity {
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
         if (e.getAction() == MotionEvent.ACTION_DOWN) onUserInput();
         return super.dispatchTouchEvent(e);
+    }
+
+    private android.content.BroadcastReceiver usbRx;
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (usbRx == null) {
+            usbRx = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(android.content.Context c, Intent i) { IdFile.onMounted(MainActivity.this, prefs); }
+            };
+            IntentFilter f = new IntentFilter(Intent.ACTION_MEDIA_MOUNTED);
+            f.addDataScheme("file");
+            try { registerReceiver(usbRx, f); } catch (Exception e) { usbRx = null; }
+        }
+    }
+
+    @Override protected void onStop() {
+        if (usbRx != null) { try { unregisterReceiver(usbRx); } catch (Exception ignored) { } usbRx = null; }
+        super.onStop();
     }
 
     @Override protected void onResume() {

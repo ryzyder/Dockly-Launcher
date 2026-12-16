@@ -458,6 +458,7 @@ public class GamesActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (IdFile.result(this, prefs, req, res, data, () -> { sheet = null; sheetMsg = ""; if (CLOUD.equals(cur)) fillCloud(); })) return;
         if (req == REQ_TREE && res == RESULT_OK && data != null && data.getData() != null) {
             Uri u = data.getData();
             try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) { }
@@ -678,6 +679,7 @@ public class GamesActivity extends Activity {
         sub.setPadding(0, dp(4), 0, dp(10));
         grid.addView(sub);
         grid.addView(cloudRow("ID de la hoja", gamesUrl().isEmpty() ? "sin configurar" : (prefs.getString("gamesSheet", "").isEmpty() ? "la de Biblioteca" : "propia"), this::sheetIdDialog), rowLp());
+        grid.addView(cloudRow("Importar ID desde archivo (.idsx)", "", () -> IdFile.pick(this)), rowLp());
         grid.addView(cloudRow("Actualizar lista", sheet == null ? "" : sheet.size() + " juegos", this::loadSheet), rowLp());
         if (sheet != null && !sheet.isEmpty()) grid.addView(cloudRow("Descargar todo lo que falta", "", this::downloadAll), rowLp());
         if (!sheetMsg.isEmpty()) { TextView m = text(sheetMsg, 14, 0xFFFFD27F, false); m.setPadding(dp(6), dp(8), 0, dp(8)); grid.addView(m); }
