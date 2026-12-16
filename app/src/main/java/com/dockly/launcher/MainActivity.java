@@ -779,6 +779,58 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------- menú de cristal (sustituye a los diálogos de lista del sistema) ----------
+    void glassMenu(String title, String[] items, final java.util.function.IntConsumer onPick) {
+        final android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
+        FrameLayout fl = new FrameLayout(this);
+        fl.setOnClickListener(v -> d.dismiss());
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(20), dp(22), dp(20));
+        box.setBackground(new Glass(dp(26), dp(1.4f), 0xE6203048, 0xE60C1424, false));
+        TextView t = text(title, 22, Color.WHITE, true);
+        t.setPadding(dp(14), 0, dp(14), dp(10));
+        box.addView(t);
+        final LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(col, new ScrollView.LayoutParams(-1, -2));
+        box.addView(sv, new LinearLayout.LayoutParams(-1, -2));
+        for (int i = 0; i < items.length; i++) {
+            final int idx = i;
+            TextView r = text(items[i], 18, Color.WHITE, true);
+            r.setPadding(dp(16), dp(12), dp(16), dp(12));
+            r.setFocusable(true); r.setClickable(true); r.setDefaultFocusHighlightEnabled(false);
+            r.setOnFocusChangeListener((v, f) -> {
+                v.setBackground(f ? new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null);
+                if (f) v.requestRectangleOnScreen(new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight()), false);
+            });
+            r.setOnClickListener(v -> { d.dismiss(); onPick.accept(idx); });
+            r.setOnKeyListener((v, code, ev) -> {
+                if (ev.getAction() != android.view.KeyEvent.ACTION_DOWN) return false;
+                int n = col.getChildCount();
+                if (code == android.view.KeyEvent.KEYCODE_DPAD_DOWN) { col.getChildAt((idx + 1) % n).requestFocus(); return true; }
+                if (code == android.view.KeyEvent.KEYCODE_DPAD_UP) { col.getChildAt((idx - 1 + n) % n).requestFocus(); return true; }
+                return code == android.view.KeyEvent.KEYCODE_DPAD_LEFT || code == android.view.KeyEvent.KEYCODE_DPAD_RIGHT;
+            });
+            col.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        }
+        int maxH = (int) (getResources().getDisplayMetrics().heightPixels * 0.86f);
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(dp(460), -2, Gravity.CENTER);
+        fl.addView(box, bp);
+        box.setMinimumHeight(0);
+        d.setContentView(fl);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x99000000));
+            d.getWindow().setLayout(-1, -1);
+        }
+        d.show();
+        sv.getLayoutParams().height = -2;
+        sv.post(() -> { if (box.getHeight() > maxH) { sv.getLayoutParams().height = maxH - dp(80); sv.requestLayout(); } });
+        if (col.getChildCount() > 0) col.getChildAt(0).requestFocus();
+    }
+
     // ---------- menú de una app ----------
     void appMenu(String pkg, String lbl) {
         final boolean isDef = pkg.equals(prefs.getString("auto", null));
@@ -811,13 +863,13 @@ public class MainActivity extends Activity {
             buildSystem(); buildApps();
         });
         names.add("Cancelar"); acts.add(() -> { });
-        new AlertDialog.Builder(this).setTitle(lbl).setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
+        glassMenu(lbl, names.toArray(new String[0]), w -> acts.get(w).run());
     }
 
     // ---------- eliminar / borrar caché y datos ----------
     void removeMenu(String pkg, String lbl) {
         final String[] opts = {"Desinstalar", "Borrar caché (en Ajustes)", "Borrar datos (en Ajustes)", "Cancelar"};
-        new AlertDialog.Builder(this).setTitle(lbl).setItems(opts, (d, w) -> {
+        glassMenu(lbl, opts, w -> {
             if (w == 0) {
                 try { startActivity(new Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:" + pkg))); }
                 catch (Exception e) { Toast.makeText(this, "No se pudo abrir el desinstalador", Toast.LENGTH_LONG).show(); }
@@ -826,7 +878,7 @@ public class MainActivity extends Activity {
             } else if (w == 2) {
                 clearApp(pkg, false);
             }
-        }).show();
+        });
     }
 
     // Android no permite borrar caché/datos de otras apps: se abre su ficha en Ajustes.
@@ -1067,9 +1119,12 @@ public class MainActivity extends Activity {
         panelCats = new LinearLayout(this);
         panelCats.setOrientation(LinearLayout.VERTICAL);
         panelCats.setPadding(dp(12), dp(12), dp(12), dp(12));
-        panelCats.setBackground(new Glass(dp(26), dp(1.2f), 0x2AB4D2FF, 0x0C9BBCFF, false));
+        ScrollView cs = new ScrollView(this);
+        cs.setVerticalScrollBarEnabled(false);
+        cs.addView(panelCats, new ScrollView.LayoutParams(-1, -2));
+        cs.setBackground(new Glass(dp(26), dp(1.2f), 0x2AB4D2FF, 0x0C9BBCFF, false));
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(dp(250), -2);
-        body.addView(panelCats, cl);
+        body.addView(cs, cl);
 
         ScrollView sc = new ScrollView(this);
         sc.setFillViewport(false);
@@ -1115,6 +1170,7 @@ public class MainActivity extends Activity {
             tv.setFocusable(true); tv.setClickable(true);
             tv.setBackground(i == pcSel ? new Glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
             tv.setOnFocusChangeListener((v, f) -> {
+                if (f) v.requestRectangleOnScreen(new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight()), false);
                 if (f && panelRebuilding) v.setBackground(new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true));
                 else if (f) { restoreBackdrop(); pcSel = ci; styleCats(); fillItems(); v.setBackground(new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true)); }
                 else v.setBackground(ci == pcSel ? new Glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
@@ -1183,6 +1239,7 @@ public class MainActivity extends Activity {
             }
             row.setFocusable(true); row.setClickable(true);
             row.setOnFocusChangeListener((v, f) -> {
+                if (f) v.requestRectangleOnScreen(new android.graphics.Rect(0, -dp(24), v.getWidth(), v.getHeight() + dp(24)), false);
                 v.setBackground(f ? new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null);
                 if (f) { if (r.onFocus != null) r.onFocus.run(); else restoreBackdrop(); }
             });

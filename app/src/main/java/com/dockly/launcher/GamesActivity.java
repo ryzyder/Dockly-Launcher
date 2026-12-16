@@ -195,7 +195,25 @@ public class GamesActivity extends Activity {
         if (dlAll != null) { dlAll.setText("Descargar todo (" + pend + ")"); dlAll.setVisibility(pend > 0 ? View.VISIBLE : View.GONE); }
     }
 
-    void refreshView() { refreshSystems(); select(cur); }
+    /** Reconstruye sistemas y cuadrícula conservando dónde estaba el cursor (los escaneos y descargas la refrescan en segundo plano). */
+    void refreshView() {
+        boolean inSys = sysCol.hasFocus();
+        int gi = -1;
+        if (!inSys && grid.hasFocus()) {
+            View f = grid.findFocus(); int k = 0;
+            for (int r = 0; r < grid.getChildCount() && gi < 0; r++) {
+                View c = grid.getChildAt(r);
+                if (c instanceof LinearLayout) { LinearLayout row = (LinearLayout) c; for (int j = 0; j < row.getChildCount(); j++, k++) if (row.getChildAt(j) == f) { gi = k; break; } }
+            }
+        }
+        refreshSystems(); select(cur);
+        if (inSys) focusSys();
+        else if (gi >= 0) {
+            List<View> cards = new ArrayList<>();
+            for (int r = 0; r < grid.getChildCount(); r++) { View c = grid.getChildAt(r); if (c instanceof LinearLayout) for (int j = 0; j < ((LinearLayout) c).getChildCount(); j++) cards.add(((LinearLayout) c).getChildAt(j)); }
+            if (!cards.isEmpty()) cards.get(Math.min(gi, cards.size() - 1)).requestFocus();
+        }
+    }
 
     /** Juegos locales + los de la hoja que aún no están descargados. */
     List<Games.Game> entries() {
@@ -384,7 +402,7 @@ public class GamesActivity extends Activity {
         c.setOnFocusChangeListener((v, f) -> {
             ((FrameLayout) v).setForeground(f ? glass(dp(14), dp(2.5f), 0x00FFFFFF, 0x00FFFFFF, true) : glass(dp(14), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
             v.animate().scaleX(f ? 1.06f : 1f).scaleY(f ? 1.06f : 1f).setDuration(150).start();
-            if (f) v.bringToFront();
+            v.setTranslationZ(f ? dp(8) : 0);      // por encima de las vecinas sin cambiarlas de orden
         });
         final SheetItem rem = remoteOf(g);
         if (rem != null) {
