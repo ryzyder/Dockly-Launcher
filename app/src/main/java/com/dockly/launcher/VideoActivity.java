@@ -85,6 +85,7 @@ public class VideoActivity extends Activity {
     String cur = "all"; int shown = 80; volatile int sheetRows = -1;
     volatile boolean destroyed;
     volatile int valGen; String baseStatus = "";
+    View bodyView, topBar;
     Bar valBar; TextView cancelPill; volatile Set<String> currentDead = new HashSet<>();
     static final Map<String, long[]> probed = new java.util.concurrent.ConcurrentHashMap<>();      // url -> {hora, 1 viva / 0 caída}
     boolean playing;
@@ -169,6 +170,7 @@ public class VideoActivity extends Activity {
         FrameLayout.LayoutParams bdp = new FrameLayout.LayoutParams(-1, -1);
         bdp.setMargins(dp(48), dp(96), dp(48), dp(32));
         root.addView(body, bdp);
+        bodyView = body; topBar = bar;
 
         ScrollView gs = new ScrollView(this);
         gs.setVerticalScrollBarEnabled(false);
@@ -890,6 +892,7 @@ public class VideoActivity extends Activity {
             playing = true;
             h.removeCallbacks(ticker); h.post(ticker);
             playerLayer.setVisibility(View.VISIBLE);
+            bodyView.setVisibility(View.INVISIBLE); topBar.setVisibility(View.INVISIBLE);      // que el foco no se escape a la lista de atrás
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             showOverlay(title, false);
         } catch (Exception e) {
@@ -937,6 +940,8 @@ public class VideoActivity extends Activity {
         releasePlayer();
         playing = false;
         playerLayer.setVisibility(View.GONE);
+        bodyView.setVisibility(View.VISIBLE); topBar.setVisibility(View.VISIBLE);
+        if (list.getChildCount() > 0) list.getChildAt(Math.max(0, Math.min(playIdx, list.getChildCount() - 1))).requestFocus();     // vuelve al canal que veías
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
@@ -946,7 +951,7 @@ public class VideoActivity extends Activity {
     void openPanel() {
         if (playList.isEmpty()) return;
         panelCol.removeAllViews();
-        int from = Math.max(0, playIdx - 100), to = Math.min(playList.size(), playIdx + 300);
+        int from = 0, to = Math.min(playList.size(), 5000);
         View focusMe = null;
         for (int i = from; i < to; i++) {
             final int idx = i; Item it = playList.get(i);
@@ -1005,6 +1010,23 @@ public class VideoActivity extends Activity {
 
     @android.annotation.SuppressLint("GestureBackNavigation")
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (playing && panelOpen && e.getAction() == KeyEvent.ACTION_DOWN) {
+            int c = e.getKeyCode();
+            if (c == KeyEvent.KEYCODE_DPAD_UP || c == KeyEvent.KEYCODE_DPAD_DOWN) {
+                int n = panelCol.getChildCount();
+                View f = panelCol.getFocusedChild();
+                int i = f == null ? -1 : panelCol.indexOfChild(f);
+                if (n > 0 && (i < 0 || (c == KeyEvent.KEYCODE_DPAD_UP && i == 0) || (c == KeyEvent.KEYCODE_DPAD_DOWN && i == n - 1))) {
+                    int target = i < 0 ? Math.min(playIdx, n - 1) : (c == KeyEvent.KEYCODE_DPAD_UP ? n - 1 : 0);      // da la vuelta: del primero al último y al revés
+                    final View t = panelCol.getChildAt(target);
+                    t.requestFocus();
+                    panelScroll.post(() -> panelScroll.scrollTo(0, Math.max(0, t.getTop() - dp(160))));
+                    return true;
+                }
+            } else if (c == KeyEvent.KEYCODE_DPAD_LEFT || c == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                return true;                                  // el cursor no sale del panel
+            }
+        }
         if (playing && player != null && !panelOpen && e.getKeyCode() != KeyEvent.KEYCODE_BACK) {
             if (e.getAction() == KeyEvent.ACTION_DOWN) { if (handlePlayerKey(e.getKeyCode())) return true; }
             else if (e.getAction() == KeyEvent.ACTION_UP && isPlayerKey(e.getKeyCode())) return true;
