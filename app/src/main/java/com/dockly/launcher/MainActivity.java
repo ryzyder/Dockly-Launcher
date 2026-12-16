@@ -360,6 +360,7 @@ public class MainActivity extends Activity {
         final boolean gear = ch.equals("\u2699");
         final boolean opts = ch.equals("opts");
         final boolean games = ch.equals("games");
+        final boolean video = ch.equals("video");
         return new Drawable() {
             final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             { p.setColor(Color.WHITE); p.setTextAlign(android.graphics.Paint.Align.CENTER); p.setTextSize(dp(40)); }
@@ -375,6 +376,16 @@ public class MainActivity extends Activity {
                     }
                     p.setStyle(android.graphics.Paint.Style.FILL);
                     c.drawCircle(cx, cy - r.width() * 0.02f, r.width() * 0.07f, p);
+                } else if (video) {
+                    // pantalla redondeada con triángulo de reproducción
+                    float cx = r.centerX(), cy = r.centerY(), w = r.width() * 0.40f, hh = r.height() * 0.30f;
+                    p.setStyle(android.graphics.Paint.Style.STROKE);
+                    p.setStrokeWidth(Math.max(2f, r.width() * 0.07f)); p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                    c.drawRoundRect(new android.graphics.RectF(cx - w, cy - hh, cx + w, cy + hh), hh * 0.35f, hh * 0.35f, p);
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    android.graphics.Path tri = new android.graphics.Path();
+                    tri.moveTo(cx - w * 0.22f, cy - hh * 0.45f); tri.lineTo(cx + w * 0.32f, cy); tri.lineTo(cx - w * 0.22f, cy + hh * 0.45f); tri.close();
+                    c.drawPath(tri, p);
                 } else if (games) {
                     // mando: cuerpo redondeado, cruceta a la izquierda y dos botones a la derecha
                     float cx = r.centerX(), cy = r.centerY(), w = r.width() * 0.40f, hh = r.height() * 0.24f;
@@ -484,6 +495,8 @@ public class MainActivity extends Activity {
     void buildSystem() {
         computeGrid();
         sysRow.removeAllViews();
+        if (prefs.getBoolean("videoTile", true))
+            sysRow.addView(tile(glyph("video"), null, 0xFFC2410C, "Video", false, () -> start(new Intent(this, VideoActivity.class)), null));
         if (prefs.getBoolean("gamesTile", true))
             sysRow.addView(tile(glyph("games"), null, 0xFF7A3FB5, "Juegos", false, () -> start(new Intent(this, GamesActivity.class)), null));
         if (!prefs.getStringSet("hidden", Collections.<String>emptySet()).isEmpty()) {
@@ -971,6 +984,13 @@ public class MainActivity extends Activity {
         gm.add(new Row("Buscar carátulas automáticamente", "Descarga portadas públicas (libretro) por el nombre del archivo", () -> aa ? "ACTIVADO" : "desactivado",
             () -> prefs.edit().putBoolean("autoArt", !aa).apply(), false));
         addCat("Juegos", gm);
+
+        List<Row> vd = new ArrayList<>();
+        vd.add(new Row("Abrir video", "Listas M3U/M3U8 y la pestaña «Videos» de tu hoja", () -> "", () -> start(new Intent(this, VideoActivity.class)), true));
+        final boolean vt = prefs.getBoolean("videoTile", true);
+        vd.add(new Row("Acceso en la pantalla de inicio", "Muestra el icono de Video junto a tus apps", () -> vt ? "ACTIVADO" : "desactivado",
+            () -> { prefs.edit().putBoolean("videoTile", !vt).apply(); buildSystem(); }, false));
+        addCat("Video", vd);
 
         List<Row> net = new ArrayList<>();
         net.add(new Row("Información de red", "Conexión, IP y estado", () -> "", this::networkInfo, false));
