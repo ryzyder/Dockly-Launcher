@@ -677,7 +677,7 @@ public class GamesActivity extends Activity {
         TextView sub = text("Columnas: nombre, sistema, enlace, archivo (con extensión), sha256 (opcional). Tus copias se guardan en la carpeta de Dockly.", 13, 0xAAFFFFFF, false);
         sub.setPadding(0, dp(4), 0, dp(10));
         grid.addView(sub);
-        grid.addView(cloudRow("ID de la hoja", prefs.getString("gamesSheet", "").isEmpty() ? "sin configurar" : "configurada", this::sheetIdDialog), rowLp());
+        grid.addView(cloudRow("ID de la hoja", gamesUrl().isEmpty() ? "sin configurar" : (prefs.getString("gamesSheet", "").isEmpty() ? "la de Biblioteca" : "propia"), this::sheetIdDialog), rowLp());
         grid.addView(cloudRow("Actualizar lista", sheet == null ? "" : sheet.size() + " juegos", this::loadSheet), rowLp());
         if (sheet != null && !sheet.isEmpty()) grid.addView(cloudRow("Descargar todo lo que falta", "", this::downloadAll), rowLp());
         if (!sheetMsg.isEmpty()) { TextView m = text(sheetMsg, 14, 0xFFFFD27F, false); m.setPadding(dp(6), dp(8), 0, dp(8)); grid.addView(m); }
@@ -689,7 +689,7 @@ public class GamesActivity extends Activity {
             }), rowLp());
         }
         status.setText("Mi hoja");
-        if (sheet == null && sheetMsg.isEmpty() && !prefs.getString("gamesSheet", "").isEmpty()) loadSheet();
+        if (sheet == null && sheetMsg.isEmpty() && !gamesUrl().isEmpty()) loadSheet();
     }
 
     LinearLayout.LayoutParams rowLp() { LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, -2); l.setMargins(0, dp(2), 0, dp(2)); return l; }
@@ -709,7 +709,7 @@ public class GamesActivity extends Activity {
     void sheetIdDialog() {
         final EditText et = new EditText(this);
         et.setSingleLine(true); et.setText(prefs.getString("gamesSheet", ""));
-        et.setHint("ID de la hoja (o su enlace)");
+        et.setHint("Vacío = usar la hoja de la Biblioteca");
         new AlertDialog.Builder(this).setTitle("Hoja de Google con tus copias").setView(et)
             .setPositiveButton("Guardar", (dlg, w) -> { prefs.edit().putString("gamesSheet", et.getText().toString().trim()).apply(); sheet = null; sheetMsg = ""; fillCloud(); })
             .setNegativeButton("Cancelar", null).show();
@@ -717,9 +717,20 @@ public class GamesActivity extends Activity {
 
     File fileFor(SheetItem it) { return new File(new File(lib, it.sys), it.file); }
 
+    /** Misma hoja que la Biblioteca (si no hay una propia): lee la pestaña llamada «Juegos». Con #gid= se respeta la pestaña indicada. */
+    String gamesUrl() {
+        String in = prefs.getString("gamesSheet", "");
+        if (in.trim().isEmpty()) in = prefs.getString("catalogUrl", "");
+        String u = StoreActivity.catalogUrl(in);
+        String tail = "/export?format=csv";
+        if (u.startsWith("https://docs.google.com/spreadsheets/d/") && u.endsWith(tail))
+            return u.substring(0, u.length() - tail.length()) + "/gviz/tq?tqx=out:csv&sheet=Juegos";
+        return u.equals("demo") ? "" : u;
+    }
+
     void loadSheet() {
-        final String url = StoreActivity.catalogUrl(prefs.getString("gamesSheet", ""));
-        if (url.isEmpty()) { sheetMsg = "Falta el ID de la hoja."; fillCloud(); return; }
+        final String url = gamesUrl();
+        if (url.isEmpty()) { sheetMsg = "Falta el ID de la hoja (el de la Biblioteca sirve)."; fillCloud(); return; }
         sheetMsg = "Cargando…";
         new Thread(() -> {
             try {
