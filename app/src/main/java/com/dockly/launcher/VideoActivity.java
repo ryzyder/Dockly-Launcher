@@ -66,6 +66,7 @@ public class VideoActivity extends Activity {
     SharedPreferences prefs; float d;
     boolean tv;                                       // true = sección TV (listas de canales); false = Video (videos sueltos)
     Set<String> favs = new HashSet<>();
+    Set<String> hiddenUrls = new HashSet<>(), hiddenGroups = new HashSet<>();
     List<Item> playList = new ArrayList<>(); int playIdx;
     final StringBuilder digits = new StringBuilder();
     final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(3);
@@ -83,6 +84,8 @@ public class VideoActivity extends Activity {
     final List<Item> items = new ArrayList<>();
     String cur = "all"; int shown = 80; volatile int sheetRows = -1;
     volatile boolean destroyed;
+    volatile int valGen; String baseStatus = "";
+    static final Map<String, long[]> probed = new java.util.concurrent.ConcurrentHashMap<>();      // url -> {hora, 1 viva / 0 caída}
     boolean playing;
     final Runnable hideOverlay = () -> { if (overlay != null) overlay.setVisibility(View.GONE); if (controls != null) controls.setVisibility(View.GONE); };
 
@@ -120,6 +123,8 @@ public class VideoActivity extends Activity {
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
         tv = getIntent().getBooleanExtra("tv", false);
         favs = new HashSet<>(prefs.getStringSet("tvFav", new HashSet<String>()));
+        hiddenUrls = new HashSet<>(prefs.getStringSet(tv ? "tvHidden" : "videoHidden", new HashSet<String>()));
+        hiddenGroups = new HashSet<>(prefs.getStringSet(tv ? "tvHiddenGroups" : "videoHiddenGroups", new HashSet<String>()));
         root = new FrameLayout(this);
         root.setClipChildren(false);
         root.setBackground(Themes.make(getFilesDir(), prefs, null));
@@ -142,6 +147,8 @@ public class VideoActivity extends Activity {
         bar.addView(pill(tv ? "Mis listas" : "Mis videos", this::manageLists));
         bar.addView(space());
         bar.addView(pill("Actualizar", this::reload));
+        bar.addView(space());
+        bar.addView(pill("Validar", this::validate));
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         bp.setMargins(0, dp(14), dp(44), 0);
         root.addView(bar, bp);
@@ -291,6 +298,62 @@ public class VideoActivity extends Activity {
         return bo.toString("UTF-8");
     }
 
+    /** ¿Responde el enlace? Pide solo los primeros bytes. Se recuerda 20 minutos. */
+    static boolean isAlive(String url) {
+        long[] c = probed.get(url);
+        if (c != null && System.currentTimeMillis() - c[0] < 20 * 60000L) return c[1] == 1;
+        boolean ok = false;
+        try {
+            HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+            con.setConnectTimeout(5000); con.setReadTimeout(5000); con.setInstanceFollowRedirects(true);
+            con.setRequestProperty("Range", "bytes=0-1023");
+            con.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; TV) Dockly");
+            int code = con.getResponseCode();
+            ok = code >= 200 && code < 400;
+            if (ok) { try (InputStream in = con.getInputStream()) { in.read(new byte[512]); } catch (Exception ignored) { } }
+            con.disconnect();
+        } catch (Exception e) { ok = false; }
+        probed.put(url, new long[]{System.currentTimeMillis(), ok ? 1 : 0});
+        return ok;
+    }
+
+    /** Quita de la lista los enlaces que no responden. Trabaja en segundo plano; la lista se actualiza al terminar. */
+    void validate() {
+        final int gen = ++valGen;
+        final List<String> urls = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Item it : items) if (seen.add(it.url)) urls.add(it.url);
+        if (urls.isEmpty()) return;
+        final String base = baseStatus;
+        status.setText(base + " · Validando 0/" + urls.size());
+        new Thread(() -> {
+            java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(12);
+            final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
+            final Set<String> dead = java.util.Collections.synchronizedSet(new HashSet<String>());
+            final int total = urls.size();
+            for (final String u : urls) ex.execute(() -> {
+                if (gen != valGen || destroyed) return;
+                if (!isAlive(u)) dead.add(u);
+                final int n = done.incrementAndGet();
+                if (n % 10 == 0) h.post(() -> { if (gen == valGen) status.setText(base + " · Validando " + n + "/" + total); });
+            });
+            ex.shutdown();
+            try { ex.awaitTermination(90, java.util.concurrent.TimeUnit.MINUTES); } catch (InterruptedException e) { ex.shutdownNow(); return; }
+            if (gen != valGen || destroyed) return;
+            h.post(() -> {
+                if (gen != valGen || destroyed) return;
+                int before = items.size();
+                java.util.Iterator<Item> itr = items.iterator();
+                while (itr.hasNext()) if (dead.contains(itr.next().url)) itr.remove();
+                Set<String> groups = new HashSet<>();
+                for (Item it : items) groups.add(it.group);
+                if (!"all".equals(cur) && !"fav".equals(cur) && !groups.contains(cur)) cur = "all";
+                refreshGroups(); select(cur);
+                status.setText(base + " · " + (before - items.size()) + " caídos quitados de " + total);
+            });
+        }).start();
+    }
+
     /** Para comparar enlaces: sin esquema, sin «www.», sin fragmento ni barra final, y con el dominio en minúsculas. */
     static String normUrl(String u) {
         String t = u == null ? "" : u.trim();
@@ -373,6 +436,7 @@ public class VideoActivity extends Activity {
     }
 
     void reload() {
+        valGen++;
         status.setText(tv ? "Cargando canales…" : "Cargando videos…");
         final List<String[]> ls = savedLists();
         final String sheet = sheetUrl();
@@ -426,20 +490,35 @@ public class VideoActivity extends Activity {
                 cur = "all";
                 refreshGroups();
                 select("all");
-                status.setText(items.isEmpty() ? (errs.length() > 0 ? "Sin elementos · " + errs : (tv ? "Sin listas todavía" : "Sin videos todavía")) : items.size() + (tv ? " canales · " : " videos · ") + (removed > 0 ? removed + " repetidos quitados · " : "") + errs);
+                baseStatus = items.isEmpty() ? (errs.length() > 0 ? "Sin elementos · " + errs : (tv ? "Sin listas todavía" : "Sin videos todavía")) : items.size() + (tv ? " canales · " : " videos · ") + (removed > 0 ? removed + " repetidos quitados · " : "") + errs;
+                status.setText(baseStatus);
+                if (prefs.getBoolean("validate", false) && !items.isEmpty()) validate();
             });
         }).start();
     }
 
     // ---------- interfaz ----------
+    boolean isHidden(Item it) { return hiddenUrls.contains(it.url) || hiddenGroups.contains(it.group); }
+
+    void saveHidden() {
+        prefs.edit().putStringSet(tv ? "tvHidden" : "videoHidden", new HashSet<>(hiddenUrls))
+            .putStringSet(tv ? "tvHiddenGroups" : "videoHiddenGroups", new HashSet<>(hiddenGroups)).apply();
+    }
+
     void refreshGroups() {
         groupCol.removeAllViews();
         Map<String, Integer> cnt = new LinkedHashMap<>();
-        int nf = 0;
-        for (Item it : items) { cnt.put(it.group, cnt.containsKey(it.group) ? cnt.get(it.group) + 1 : 1); if (favs.contains(it.url)) nf++; }
-        addGroupRow("all", "Todos (" + items.size() + ")");
+        int nf = 0, nh = 0, nv = 0;
+        for (Item it : items) {
+            if (isHidden(it)) { nh++; continue; }
+            nv++;
+            cnt.put(it.group, cnt.containsKey(it.group) ? cnt.get(it.group) + 1 : 1);
+            if (favs.contains(it.url)) nf++;
+        }
+        addGroupRow("all", "Todos (" + nv + ")");
         if (tv && nf > 0) addGroupRow("fav", "★ Favoritos (" + nf + ")");
         for (Map.Entry<String, Integer> e : cnt.entrySet()) addGroupRow(e.getKey(), e.getKey() + " (" + e.getValue() + ")");
+        if (nh > 0) addGroupRow("hid", "Ocultos (" + nh + ")");
     }
 
     void addGroupRow(final String id, String label) {
@@ -453,6 +532,7 @@ public class VideoActivity extends Activity {
             else v.setBackground(id.equals(cur) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
         });
         tv.setOnClickListener(v -> { if (list.getChildCount() > 0) list.getChildAt(0).requestFocus(); });
+        tv.setOnLongClickListener(v -> { groupMenu(id); return true; });
         groupCol.addView(tv, new LinearLayout.LayoutParams(-1, -2));
     }
 
@@ -467,8 +547,55 @@ public class VideoActivity extends Activity {
 
     List<Item> visible() {
         List<Item> l = new ArrayList<>();
-        for (Item it : items) if ("all".equals(cur) || ("fav".equals(cur) ? favs.contains(it.url) : it.group.equals(cur))) l.add(it);
+        for (Item it : items) {
+            boolean hid = isHidden(it);
+            if ("hid".equals(cur)) { if (hid) l.add(it); continue; }
+            if (hid) continue;
+            if ("all".equals(cur) || ("fav".equals(cur) ? favs.contains(it.url) : it.group.equals(cur))) l.add(it);
+        }
         return l;
+    }
+
+    void afterHideChange() {
+        saveHidden();
+        refreshGroups();
+        if (!"all".equals(cur) && visible().isEmpty()) cur = "all";
+        select(cur);
+        if (list.getChildCount() > 0) list.getChildAt(0).requestFocus();
+    }
+
+    /** Pulsación larga en un canal/video: favorito, ocultar o volver a mostrar. */
+    void itemMenu(final Item it) {
+        final List<String> names = new ArrayList<>(); final List<Runnable> acts = new ArrayList<>();
+        if (isHidden(it)) {
+            names.add("Mostrar de nuevo");
+            acts.add(() -> {
+                hiddenUrls.remove(it.url);
+                if (hiddenGroups.remove(it.group)) Toast.makeText(this, "Grupo «" + it.group + "» mostrado de nuevo", Toast.LENGTH_SHORT).show();
+                afterHideChange();
+            });
+        } else {
+            if (tv) { names.add(favs.contains(it.url) ? "Quitar de favoritos" : "★ Añadir a favoritos"); acts.add(() -> toggleFav(it)); }
+            names.add(tv ? "Ocultar este canal" : "Ocultar este video");
+            acts.add(() -> { hiddenUrls.add(it.url); Toast.makeText(this, "Oculto. Lo encuentras en «Ocultos»", Toast.LENGTH_SHORT).show(); afterHideChange(); });
+        }
+        names.add("Cancelar"); acts.add(() -> { });
+        new AlertDialog.Builder(this).setTitle(it.name).setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
+    }
+
+    /** Pulsación larga en un grupo: ocultarlo entero, o restaurar todo en «Ocultos». */
+    void groupMenu(final String id) {
+        if ("all".equals(id) || "fav".equals(id)) return;
+        final List<String> names = new ArrayList<>(); final List<Runnable> acts = new ArrayList<>();
+        if ("hid".equals(id)) {
+            names.add("Mostrar todos los ocultos");
+            acts.add(() -> { hiddenUrls.clear(); hiddenGroups.clear(); afterHideChange(); });
+        } else {
+            names.add("Ocultar el grupo «" + id + "»");
+            acts.add(() -> { hiddenGroups.add(id); Toast.makeText(this, "Grupo oculto. Lo encuentras en «Ocultos»", Toast.LENGTH_SHORT).show(); afterHideChange(); });
+        }
+        names.add("Cancelar"); acts.add(() -> { });
+        new AlertDialog.Builder(this).setTitle("hid".equals(id) ? "Ocultos" : id).setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
     }
 
     void toggleFav(Item it) {
@@ -514,7 +641,7 @@ public class VideoActivity extends Activity {
         final List<Item> l = visible();
         if (l.isEmpty()) {
             TextView t = text(tv
-                ? "No hay canales todavía.\n\n• «+ Lista»: añade el enlace de tu lista M3U o M3U8 (por ejemplo, de Pastebin).\n• O crea en tu hoja (la de la Biblioteca) una pestaña «Canales» con las columnas nombre, enlace, grupo y logo.\n\nEn la lista: OK reproduce y una pulsación larga marca un canal como favorito.\nDockly no incluye listas: usa solo contenido que tengas derecho a ver."
+                ? "No hay canales todavía.\n\n• «+ Lista»: añade el enlace de tu lista M3U o M3U8 (por ejemplo, de Pastebin).\n• O crea en tu hoja (la de la Biblioteca) una pestaña «Canales» con las columnas nombre, enlace, grupo y logo.\n\nEn la lista: OK reproduce y una pulsación larga permite marcar favorito u ocultar un canal (o un grupo entero desde la columna de la izquierda).\nDockly no incluye listas: usa solo contenido que tengas derecho a ver."
                 : "No hay videos todavía.\n\n• «+ Video»: añade el enlace de un video.\n• O crea en tu hoja (la de la Biblioteca) una pestaña «Videos» con las columnas nombre, grupo y enlace.\n\nPara listas de canales usa la sección TV.\nDockly no incluye contenido: usa solo lo que tengas derecho a ver.", 16, 0xCCFFFFFF, false);
             t.setPadding(dp(10), dp(10), dp(10), dp(10));
             list.addView(t);
@@ -543,7 +670,7 @@ public class VideoActivity extends Activity {
             row.setFocusable(true); row.setClickable(true); row.setDefaultFocusHighlightEnabled(false);
             row.setOnFocusChangeListener((v, f) -> v.setBackground(f ? glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null));
             row.setOnClickListener(v -> play(l, idx));
-            if (tv) row.setOnLongClickListener(v -> { toggleFav(it); return true; });
+            row.setOnLongClickListener(v -> { itemMenu(it); return true; });
             list.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
         if (l.size() > end) {
@@ -701,13 +828,13 @@ public class VideoActivity extends Activity {
             case KeyEvent.KEYCODE_MEDIA_PAUSE: player.pause(); showOverlay("Pausa · " + title, true); return true;
             case KeyEvent.KEYCODE_CHANNEL_UP: case KeyEvent.KEYCODE_PAGE_UP: zap(1); return true;
             case KeyEvent.KEYCODE_CHANNEL_DOWN: case KeyEvent.KEYCODE_PAGE_DOWN: zap(-1); return true;
-            case KeyEvent.KEYCODE_DPAD_UP:
-                if (tv) { zap(1); return true; }
-                if (seekable) { player.seekTo(player.getCurrentPosition() + 60000); showOverlay("+1 min · " + title, false); }
-                return true;
-            case KeyEvent.KEYCODE_DPAD_DOWN:
+            case KeyEvent.KEYCODE_DPAD_UP:                      // como en una lista: arriba = anterior
                 if (tv) { zap(-1); return true; }
                 if (seekable) { player.seekTo(Math.max(0, player.getCurrentPosition() - 60000)); showOverlay("-1 min · " + title, false); }
+                return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN:                    // abajo = siguiente
+                if (tv) { zap(1); return true; }
+                if (seekable) { player.seekTo(player.getCurrentPosition() + 60000); showOverlay("+1 min · " + title, false); }
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
                 if (seekable) { player.seekTo(player.getCurrentPosition() + 10000); showOverlay("+10 s · " + title, false); }
