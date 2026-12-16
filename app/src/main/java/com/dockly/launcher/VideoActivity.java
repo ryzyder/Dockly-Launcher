@@ -221,6 +221,7 @@ public class VideoActivity extends Activity {
     static String get(String url, int cap) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(StoreActivity.fresh(url)).openConnection();
         StoreActivity.noCache(c);
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; TV) Dockly");
         c.setConnectTimeout(15000); c.setReadTimeout(25000); c.setInstanceFollowRedirects(true);
         if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
@@ -279,8 +280,11 @@ public class VideoActivity extends Activity {
             final List<Item> res = new ArrayList<>();
             final StringBuilder errs = new StringBuilder();
             for (String[] l : ls) {
-                try { res.addAll(parseM3u(get(l[1], 25000000), l[0], l[1])); }
-                catch (Exception e) { errs.append(l[0]).append(": ").append(e.getMessage()).append("  "); }
+                try {
+                    List<Item> got = parseM3u(get(l[1], 25000000), l[0], l[1]);
+                    res.addAll(got);
+                    errs.append(l[0]).append(": ").append(got.size()).append(" encontrados  ");
+                } catch (Exception e) { errs.append(l[0]).append(": ERROR ").append(e.getClass().getSimpleName()).append(" ").append(e.getMessage()).append("  "); }
             }
             if (!sheet.isEmpty()) {
                 try {
@@ -314,7 +318,7 @@ public class VideoActivity extends Activity {
                 cur = "all";
                 refreshGroups();
                 select("all");
-                status.setText(items.isEmpty() ? (errs.length() > 0 ? "No se pudo leer: " + errs : "Sin listas todavía") : items.size() + " elementos" + (errs.length() > 0 ? " · errores: " + errs : ""));
+                status.setText(items.isEmpty() ? (errs.length() > 0 ? "Sin elementos · " + errs : "Sin listas todavía") : items.size() + " elementos · " + errs);
             });
         }).start();
     }
