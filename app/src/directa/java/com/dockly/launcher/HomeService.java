@@ -36,7 +36,7 @@ public class HomeService extends AccessibilityService {
             try { startActivity(i); res = "Dockly abierto"; }
             catch (Exception ex) { res = "ERROR: " + ex.getClass().getSimpleName(); }
         }
-        log(prefs, pkg + " " + (e.getClassName() == null ? "" : e.getClassName().toString().replaceAll(".*\.", "")) + " → " + res);
+        log(prefs, pkg + " " + (e.getClassName() == null ? "" : e.getClassName().toString().substring(e.getClassName().toString().lastIndexOf('.') + 1)) + " → " + res);
     }
 
     void log(SharedPreferences prefs, String line) {
