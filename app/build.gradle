@@ -1,0 +1,67 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.dockly.launcher'
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    defaultConfig {
+        applicationId 'com.dockly.launcher'
+        minSdk 26
+        targetSdk 36
+        // Solo se edita appVersion (hasta 4 cifras: 1.2.1 o 1.2.1.1). versionCode se calcula solo
+        // y siempre sube: mayor*1.000.000 + menor*10.000 + parche*100 + revisión.
+        def appVersion = '1.0.0'
+        versionName appVersion
+        def vp = appVersion.tokenize('.').collect { it as int }
+        while (vp.size() < 4) vp << 0
+        // Reinicio de numeración (v1.0.0): el código interno parte de 2.000.000 para que siga siendo mayor que el de las
+        // versiones anteriores (hasta 1.8.3 = 1.080.300) y Android permita instalar encima sin desinstalar.
+        versionCode 2000000 + vp[0] * 1000000 + vp[1] * 10000 + vp[2] * 100 + vp[3]
+    }
+    // directa = fuera de Google Play (autoactualización y captura de Inicio por accesibilidad).
+    // play    = para Google Play: SIN esas funciones ni su código/manifest.
+    flavorDimensions 'dist'
+    productFlavors {
+        directa {
+            dimension 'dist'
+            buildConfigField 'boolean', 'SELF_UPDATE', 'true'
+            buildConfigField 'boolean', 'HOME_CAPTURE', 'true'
+        }
+        play {
+            dimension 'dist'
+            buildConfigField 'boolean', 'SELF_UPDATE', 'false'
+            buildConfigField 'boolean', 'HOME_CAPTURE', 'false'
+        }
+    }
+    buildFeatures { buildConfig true }
+    def ksProps = new Properties()
+    def ksFile = rootProject.file('keystore.properties')
+    if (ksFile.exists()) ksFile.withInputStream { ksProps.load(it) }
+    signingConfigs {
+        if (ksFile.exists()) {
+            release {
+                storeFile file(ksProps['storeFile'])
+                storePassword ksProps['storePassword']
+                keyAlias ksProps['keyAlias']
+                keyPassword ksProps['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ksFile.exists() ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Reproductor de video (sin su interfaz: Dockly dibuja la suya con el estilo cristal)
+    implementation "androidx.media3:media3-exoplayer:1.11.1"
+    implementation "androidx.media3:media3-exoplayer-hls:1.11.1"
+}

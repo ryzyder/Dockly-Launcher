@@ -1,0 +1,874 @@
+package com.dockly.launcher;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.C;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.ExoPlayer;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Apartado Video: reproduce listas M3U/M3U8 que añade el usuario y la pestaña «Videos» de su hoja.
+ * Dockly no incluye ni ofrece listas ni contenido.
+ */
+@android.annotation.SuppressLint("UnsafeOptInUsageError")
+public class VideoActivity extends Activity {
+    static class Item { String name, group, url, logo; }
+
+    /** Barra de progreso de cristal: lo reproducido y lo ya cargado. */
+    static class Bar extends View {
+        float played, buffered;
+        final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        Bar(android.content.Context c) { super(c); }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float w = getWidth(), h = getHeight(), r = h / 2f;
+            p.setColor(0x33FFFFFF); cv.drawRoundRect(0, 0, w, h, r, r, p);
+            p.setColor(0x66FFFFFF); cv.drawRoundRect(0, 0, Math.max(h, w * buffered), h, r, r, p);
+            p.setColor(0xFFFFFFFF); cv.drawRoundRect(0, 0, Math.max(h, w * played), h, r, r, p);
+        }
+    }
+
+    SharedPreferences prefs; float d;
+    boolean tv;                                       // true = sección TV (listas de canales); false = Video (videos sueltos)
+    Set<String> favs = new HashSet<>();
+    Set<String> hiddenUrls = new HashSet<>(), hiddenGroups = new HashSet<>();
+    List<Item> playList = new ArrayList<>(); int playIdx;
+    final StringBuilder digits = new StringBuilder();
+    final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(3);
+    static final android.util.LruCache<String, android.graphics.Bitmap> logoCache = new android.util.LruCache<>(120);
+    LinearLayout controls; Bar progress; TextView timeText;
+    final Runnable ticker = new Runnable() {
+        @Override public void run() { updateBar(); h.postDelayed(this, 500); }
+    };
+    final Handler h = new Handler(Looper.getMainLooper());
+    FrameLayout root, playerLayer; TextView status, overlay;
+    LinearLayout groupCol, list;
+    ScrollView listScroll;
+    SurfaceView surface;
+    ExoPlayer player;
+    final List<Item> items = new ArrayList<>();
+    String cur = "all"; int shown = 80; volatile int sheetRows = -1;
+    volatile boolean destroyed;
+    volatile int valGen; String baseStatus = "";
+    static final Map<String, long[]> probed = new java.util.concurrent.ConcurrentHashMap<>();      // url -> {hora, 1 viva / 0 caída}
+    boolean playing;
+    final Runnable hideOverlay = () -> { if (overlay != null) overlay.setVisibility(View.GONE); if (controls != null) controls.setVisibility(View.GONE); };
+
+    int dp(int v) { return Math.round(v * d); }
+    float dp(float v) { return v * d; }
+
+    TextView text(String s, int sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(sp); t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    MainActivity.Glass glass(float r, float stroke, int a, int b, boolean strong) { return new MainActivity.Glass(r, stroke, a, b, strong); }
+
+    TextView pill(String label, final Runnable click) {
+        TextView t = text(label, 14, Color.WHITE, true);
+        t.setPadding(dp(16), dp(8), dp(16), dp(8));
+        t.setFocusable(true); t.setClickable(true); t.setDefaultFocusHighlightEnabled(false);
+        t.setBackground(glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
+        t.setOnFocusChangeListener((v, f) -> {
+            v.setBackground(f ? glass(dp(40), dp(2.5f), 0x66FFFFFF, 0x30FFFFFF, true) : glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
+            v.animate().scaleX(f ? 1.08f : 1f).scaleY(f ? 1.08f : 1f).setDuration(150).start();
+        });
+        t.setOnClickListener(v -> click.run());
+        return t;
+    }
+
+    View space() { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(dp(10), 1)); return v; }
+
+    @Override protected void onCreate(Bundle b) {
+        registerBackCallback();
+        super.onCreate(b);
+        d = getResources().getDisplayMetrics().density;
+        prefs = getSharedPreferences("launcher", MODE_PRIVATE);
+        tv = getIntent().getBooleanExtra("tv", false);
+        favs = new HashSet<>(prefs.getStringSet("tvFav", new HashSet<String>()));
+        hiddenUrls = new HashSet<>(prefs.getStringSet(tv ? "tvHidden" : "videoHidden", new HashSet<String>()));
+        hiddenGroups = new HashSet<>(prefs.getStringSet(tv ? "tvHiddenGroups" : "videoHiddenGroups", new HashSet<String>()));
+        root = new FrameLayout(this);
+        root.setClipChildren(false);
+        root.setBackground(Themes.make(getFilesDir(), prefs, null));
+
+        TextView title = text(tv ? "TV" : "Video", 26, Color.WHITE, true);
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        tp.setMargins(dp(56), dp(24), 0, 0);
+        root.addView(title, tp);
+        status = text("", 14, 0xAAFFFFFF, false);
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        sp.setMargins(dp(56), dp(62), 0, 0);
+        root.addView(status, sp);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setClipChildren(false); bar.setClipToPadding(false);
+        bar.setPadding(dp(12), dp(10), dp(12), dp(10));
+        bar.addView(pill(tv ? "+ Lista" : "+ Video", this::addListDialog));
+        bar.addView(space());
+        bar.addView(pill(tv ? "Mis listas" : "Mis videos", this::manageLists));
+        bar.addView(space());
+        bar.addView(pill("Actualizar", this::reload));
+        bar.addView(space());
+        bar.addView(pill("Validar", this::validate));
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        bp.setMargins(0, dp(14), dp(44), 0);
+        root.addView(bar, bp);
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        FrameLayout.LayoutParams bdp = new FrameLayout.LayoutParams(-1, -1);
+        bdp.setMargins(dp(48), dp(96), dp(48), dp(32));
+        root.addView(body, bdp);
+
+        ScrollView gs = new ScrollView(this);
+        gs.setVerticalScrollBarEnabled(false);
+        groupCol = new LinearLayout(this);
+        groupCol.setOrientation(LinearLayout.VERTICAL);
+        groupCol.setPadding(dp(12), dp(12), dp(12), dp(12));
+        gs.addView(groupCol, new ScrollView.LayoutParams(-1, -2));
+        gs.setBackground(glass(dp(26), dp(1.2f), 0x2AB4D2FF, 0x0C9BBCFF, false));
+        body.addView(gs, new LinearLayout.LayoutParams(dp(260), -1));
+
+        listScroll = new ScrollView(this);
+        listScroll.setVerticalScrollBarEnabled(false);
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(12), dp(12), dp(12), dp(40));
+        listScroll.addView(list, new ScrollView.LayoutParams(-1, -2));
+        listScroll.setBackground(glass(dp(26), dp(1.2f), 0x2AB4D2FF, 0x0C9BBCFF, false));
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(0, -1, 1f);
+        ll.setMargins(dp(18), 0, 0, 0);
+        body.addView(listScroll, ll);
+
+        // capa del reproductor (oculta hasta reproducir)
+        playerLayer = new FrameLayout(this);
+        playerLayer.setBackgroundColor(Color.BLACK);
+        playerLayer.setVisibility(View.GONE);
+        surface = new SurfaceView(this);
+        playerLayer.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+        overlay = text("", 20, Color.WHITE, true);
+        overlay.setPadding(dp(22), dp(12), dp(22), dp(12));
+        overlay.setBackground(glass(dp(30), dp(1.2f), 0x66000000, 0x44000000, false));
+        FrameLayout.LayoutParams op = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        op.setMargins(dp(40), dp(32), 0, 0);
+        playerLayer.addView(overlay, op);
+        controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        controls.setPadding(dp(26), dp(14), dp(26), dp(16));
+        controls.setBackground(glass(dp(26), dp(1.2f), 0x77000000, 0x55000000, false));
+        timeText = text("", 15, Color.WHITE, true);
+        progress = new Bar(this);
+        controls.addView(timeText);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, dp(8));
+        barLp.setMargins(0, dp(8), 0, 0);
+        controls.addView(progress, barLp);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        cp.setMargins(dp(40), 0, dp(40), dp(32));
+        playerLayer.addView(controls, cp);
+        panelBox = new FrameLayout(this);
+        panelBox.setVisibility(View.GONE);
+        panelBox.setBackground(glass(dp(26), dp(1.2f), 0xCC0B1220, 0xCC0B1220, false));
+        panelScroll = new ScrollView(this);
+        panelScroll.setVerticalScrollBarEnabled(false);
+        panelCol = new LinearLayout(this);
+        panelCol.setOrientation(LinearLayout.VERTICAL);
+        panelCol.setPadding(dp(10), dp(12), dp(10), dp(12));
+        panelScroll.addView(panelCol, new ScrollView.LayoutParams(-1, -2));
+        panelBox.addView(panelScroll, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams pbp = new FrameLayout.LayoutParams(dp(460), -1, Gravity.END);
+        pbp.setMargins(0, dp(24), dp(24), dp(24));
+        playerLayer.addView(panelBox, pbp);
+        root.addView(playerLayer, new FrameLayout.LayoutParams(-1, -1));
+
+        setContentView(root);
+        reload();
+    }
+
+    @Override protected void onDestroy() { destroyed = true; releasePlayer(); pool.shutdownNow(); super.onDestroy(); }
+
+    @Override protected void onStop() { if (playing) stopPlayback(); super.onStop(); }
+
+    // ---------- listas guardadas ----------
+    String listKey() { return tv ? "videoLists" : "videoItems"; }
+
+    List<String[]> savedLists() {      // {nombre, url}
+        List<String[]> l = new ArrayList<>();
+        for (String e : prefs.getStringSet(listKey(), new HashSet<String>())) {
+            int i = e.indexOf('|');
+            if (i > 0) l.add(new String[]{e.substring(0, i), e.substring(i + 1)});
+        }
+        return l;
+    }
+
+    void addListDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        final EditText name = new EditText(this); name.setSingleLine(true); name.setHint("Nombre (opcional)");
+        final EditText url = new EditText(this); url.setSingleLine(true); url.setHint(tv ? "Enlace de la lista de canales (.m3u o .m3u8)" : "Enlace del video (o de una lista)");
+        box.addView(name); box.addView(url);
+        new AlertDialog.Builder(this).setTitle(tv ? "Añadir lista de canales" : "Añadir video").setView(box)
+            .setPositiveButton("Añadir", (dlg, w) -> {
+                String u = url.getText().toString().trim();
+                if (!u.startsWith("http://") && !u.startsWith("https://")) { Toast.makeText(this, "El enlace debe empezar por http:// o https://", Toast.LENGTH_LONG).show(); return; }
+                String n = name.getText().toString().trim().replace("|", " ");
+                if (n.isEmpty()) n = (tv ? "Lista " : "Video ") + (savedLists().size() + 1);
+                Set<String> s = new HashSet<>(prefs.getStringSet(listKey(), new HashSet<String>()));
+                s.add(n + "|" + u);
+                prefs.edit().putStringSet(listKey(), s).apply();
+                reload();
+            }).setNegativeButton("Cancelar", null).show();
+    }
+
+    void manageLists() {
+        final List<String[]> ls = savedLists();
+        if (ls.isEmpty()) { Toast.makeText(this, tv ? "Aún no has añadido listas. Usa «+ Lista»." : "Aún no has añadido videos. Usa «+ Video».", Toast.LENGTH_LONG).show(); return; }
+        String[] names = new String[ls.size()];
+        for (int i = 0; i < names.length; i++) names[i] = ls.get(i)[0] + "  (quitar)";
+        new AlertDialog.Builder(this).setTitle(tv ? "Mis listas" : "Mis videos").setItems(names, (dlg, w) -> {
+            Set<String> s = new HashSet<>(prefs.getStringSet(listKey(), new HashSet<String>()));
+            s.remove(ls.get(w)[0] + "|" + ls.get(w)[1]);
+            prefs.edit().putStringSet(listKey(), s).apply();
+            reload();
+        }).setNegativeButton("Cerrar", null).show();
+    }
+
+    // ---------- carga ----------
+    /** URL de la pestaña «Videos» (o «Canales» en TV) de la misma hoja que la Biblioteca (si está configurada). */
+    String sheetUrl() {
+        String u = StoreActivity.catalogUrl(prefs.getString("catalogUrl", ""));
+        String tail = "/export?format=csv";
+        if (u.startsWith("https://docs.google.com/spreadsheets/d/") && u.endsWith(tail))
+            return u.substring(0, u.length() - tail.length()) + "/gviz/tq?tqx=out:csv&headers=1&sheet=" + (tv ? "Canales" : "Videos");
+        return "";
+    }
+
+    static String get(String url, int cap) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(StoreActivity.fresh(url)).openConnection();
+        StoreActivity.noCache(c);
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; TV) Dockly");
+        c.setConnectTimeout(15000); c.setReadTimeout(25000); c.setInstanceFollowRedirects(true);
+        if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+        String ct = c.getContentType() == null ? "" : c.getContentType().toLowerCase(Locale.ROOT);
+        if (ct.startsWith("video/") || ct.startsWith("audio/")) throw new IOException("es un video, no una lista");
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        try (InputStream in = c.getInputStream()) {
+            byte[] buf = new byte[16384]; int n;
+            while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); if (bo.size() > cap) throw new IOException("lista demasiado grande"); }
+        }
+        return bo.toString("UTF-8");
+    }
+
+    /** ¿Responde el enlace? Pide solo los primeros bytes. Se recuerda 20 minutos. */
+    static boolean isAlive(String url) {
+        long[] c = probed.get(url);
+        if (c != null && System.currentTimeMillis() - c[0] < 20 * 60000L) return c[1] == 1;
+        boolean ok = false;
+        try {
+            HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+            con.setConnectTimeout(5000); con.setReadTimeout(5000); con.setInstanceFollowRedirects(true);
+            con.setRequestProperty("Range", "bytes=0-1023");
+            con.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; TV) Dockly");
+            int code = con.getResponseCode();
+            ok = code >= 200 && code < 400;
+            if (ok) { try (InputStream in = con.getInputStream()) { in.read(new byte[512]); } catch (Exception ignored) { } }
+            con.disconnect();
+        } catch (Exception e) { ok = false; }
+        probed.put(url, new long[]{System.currentTimeMillis(), ok ? 1 : 0});
+        return ok;
+    }
+
+    /** Quita de la lista los enlaces que no responden. Trabaja en segundo plano; la lista se actualiza al terminar. */
+    void validate() {
+        final int gen = ++valGen;
+        final List<String> urls = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Item it : items) if (seen.add(it.url)) urls.add(it.url);
+        if (urls.isEmpty()) return;
+        final String base = baseStatus;
+        status.setText(base + " · Validando 0/" + urls.size());
+        new Thread(() -> {
+            java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(12);
+            final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
+            final Set<String> dead = java.util.Collections.synchronizedSet(new HashSet<String>());
+            final int total = urls.size();
+            for (final String u : urls) ex.execute(() -> {
+                if (gen != valGen || destroyed) return;
+                if (!isAlive(u)) dead.add(u);
+                final int n = done.incrementAndGet();
+                if (n % 10 == 0) h.post(() -> { if (gen == valGen) status.setText(base + " · Validando " + n + "/" + total); });
+            });
+            ex.shutdown();
+            try { ex.awaitTermination(90, java.util.concurrent.TimeUnit.MINUTES); } catch (InterruptedException e) { ex.shutdownNow(); return; }
+            if (gen != valGen || destroyed) return;
+            h.post(() -> {
+                if (gen != valGen || destroyed) return;
+                int before = items.size();
+                java.util.Iterator<Item> itr = items.iterator();
+                while (itr.hasNext()) if (dead.contains(itr.next().url)) itr.remove();
+                Set<String> groups = new HashSet<>();
+                for (Item it : items) groups.add(it.group);
+                if (!"all".equals(cur) && !"fav".equals(cur) && !groups.contains(cur)) cur = "all";
+                refreshGroups(); select(cur);
+                status.setText(base + " · " + (before - items.size()) + " caídos quitados de " + total);
+            });
+        }).start();
+    }
+
+    /** Para comparar enlaces: sin esquema, sin «www.», sin fragmento ni barra final, y con el dominio en minúsculas. */
+    static String normUrl(String u) {
+        String t = u == null ? "" : u.trim();
+        int hash = t.indexOf('#'); if (hash > 0) t = t.substring(0, hash);
+        if (t.startsWith("https://")) t = t.substring(8); else if (t.startsWith("http://")) t = t.substring(7);
+        if (t.startsWith("www.")) t = t.substring(4);
+        int slash = t.indexOf('/');
+        String host = slash < 0 ? t : t.substring(0, slash), rest = slash < 0 ? "" : t.substring(slash);
+        while (rest.endsWith("/")) rest = rest.substring(0, rest.length() - 1);
+        return host.toLowerCase(Locale.ROOT) + rest;
+    }
+
+    /** Extensiones de archivos de video/audio: no se descargan para ver si son listas. */
+    static boolean isMediaFile(String url) {
+        String u = url.toLowerCase(Locale.ROOT);
+        int q = u.indexOf('?'); if (q > 0) u = u.substring(0, q);
+        String[] ext = {".mp4", ".mkv", ".avi", ".webm", ".mov", ".ts", ".m4v", ".flv", ".mp3", ".aac", ".mpd", ".wmv", ".3gp"};
+        for (String e : ext) if (u.endsWith(e)) return true;
+        return false;
+    }
+
+    static String attr(String line, String key) {
+        int i = line.indexOf(key + "=\"");
+        if (i < 0) return "";
+        int s = i + key.length() + 2, e = line.indexOf('"', s);
+        return e < 0 ? "" : line.substring(s, e).trim();
+    }
+
+    /** Lista M3U (canales/vídeos) o, si es un único flujo HLS, un solo elemento. */
+    static List<Item> parseM3u(String text, String defaultGroup, String srcUrl) {
+        List<Item> out = new ArrayList<>();
+        if (text.contains("#EXT-X-")) {                      // es un flujo HLS, no una lista
+            Item it = new Item();
+            String u = srcUrl; int q = u.indexOf('?'); if (q > 0) u = u.substring(0, q);
+            it.name = u.substring(u.lastIndexOf('/') + 1); it.group = defaultGroup; it.url = srcUrl;
+            out.add(it);
+            return out;
+        }
+        String name = null, group = null, logo = null;
+        for (String raw : text.split("\n")) {
+            String line = raw.trim();
+            if (line.isEmpty()) continue;
+            if (line.startsWith("#EXTINF")) {
+                int comma = line.indexOf(',', Math.max(0, line.lastIndexOf('"')));      // el nombre va tras la coma que sigue a los atributos
+                name = comma >= 0 ? line.substring(comma + 1).trim() : "";
+                group = attr(line, "group-title");
+                logo = attr(line, "tvg-logo");
+            } else if (line.startsWith("#")) {
+                continue;
+            } else if (line.startsWith("http://") || line.startsWith("https://")) {
+                Item it = new Item();
+                it.url = line;
+                it.name = name == null || name.isEmpty() ? line.substring(line.lastIndexOf('/') + 1) : name;
+                it.group = group == null || group.isEmpty() ? defaultGroup : group;
+                it.logo = logo == null ? "" : logo;
+                out.add(it);
+                name = null; group = null; logo = null;
+                if (out.size() >= 50000) break;
+            }
+        }
+        return out;
+    }
+
+    /** Una URL es un video/canal suelto o una lista M3U completa: se decide por su contenido. */
+    List<Item> resolve(String name, String url, String group, String logo, boolean strict) throws IOException {
+        if (!isMediaFile(url)) {
+            String body = null;
+            try { body = get(url, 25000000); } catch (IOException e) { if (strict) throw e; }
+            if (body != null && body.contains("#EXTINF")) {
+                List<Item> got = parseM3u(body, group, url);
+                if (!(body.contains("#EXT-X-") && got.size() <= 1)) return got;
+            } else if (body != null && strict && !body.contains("#EXT-X-")) {
+                throw new IOException("no parece una lista M3U");
+            }
+        }
+        List<Item> one = new ArrayList<>();
+        Item it = new Item(); it.name = name; it.group = group; it.url = url; it.logo = logo == null ? "" : logo;
+        one.add(it);
+        return one;
+    }
+
+    void reload() {
+        valGen++;
+        status.setText(tv ? "Cargando canales…" : "Cargando videos…");
+        final List<String[]> ls = savedLists();
+        final String sheet = sheetUrl();
+        final String tab = tv ? "Canales" : "Videos";
+        new Thread(() -> {
+            final List<Item> res = new ArrayList<>();
+            final StringBuilder errs = new StringBuilder();
+            sheetRows = -1;
+            for (String[] l : ls) {
+                try {
+                    List<Item> got = resolve(l[0], l[1], tv ? l[0] : "Mis videos", "", tv);
+                    res.addAll(got);
+                    errs.append(l[0]).append(": ").append(got.size()).append(tv ? " canales  " : " videos  ");
+                } catch (Exception e) { errs.append(l[0]).append(": ERROR ").append(e.getClass().getSimpleName()).append(" ").append(e.getMessage()).append("  "); }
+            }
+            if (!sheet.isEmpty()) {
+                try {
+                    List<List<String>> rows = StoreActivity.csv(get(sheet, 2000000));
+                    int hi = StoreActivity.headerAt(rows, "nombre", "enlace");
+                    if (hi >= 0) {
+                        Map<String, Integer> col = new HashMap<>();
+                        for (int i = 0; i < rows.get(hi).size(); i++) col.put(StoreActivity.norm(rows.get(hi).get(i)), i);
+                        if (!col.containsKey("paquete")) {      // con «paquete» es la Biblioteca: no existe esa pestaña
+                            sheetRows = rows.size() - hi - 1;
+                            for (int r = hi + 1; r < rows.size(); r++) {
+                                List<String> row = rows.get(r);
+                                String nm = StoreActivity.cell(row, col, "nombre"), u = StoreActivity.cell(row, col, "enlace");
+                                String g = StoreActivity.cell(row, col, "grupo");
+                                if (g.isEmpty()) g = StoreActivity.cell(row, col, "categoria");
+                                if (g.isEmpty()) g = tv ? "Mi hoja" : "Mis videos";
+                                if (nm.isEmpty() || !(u.startsWith("http://") || u.startsWith("https://"))) continue;
+                                try { res.addAll(resolve(nm, u, g, StoreActivity.cell(row, col, "logo"), false)); } catch (Exception ignored) { }
+                            }
+                        }
+                    }
+                } catch (Exception e) { errs.append("Hoja ").append(tab).append(": ERROR ").append(e.getMessage()).append("  "); }
+                if (sheetRows >= 0) errs.append("Hoja ").append(tab).append(": ").append(sheetRows).append(" filas  ");
+                else if (errs.indexOf("Hoja " + tab) < 0) errs.append("Hoja ").append(tab).append(": pestaña no encontrada  ");
+            }
+            final int before = res.size();
+            if (prefs.getBoolean("dedupe", true)) {                // filtro global: un mismo enlace solo una vez
+                Set<String> seen = new HashSet<>();
+                List<Item> uniq = new ArrayList<>();
+                for (Item it : res) if (seen.add(normUrl(it.url))) uniq.add(it);
+                res.clear(); res.addAll(uniq);
+            }
+            final int removed = before - res.size();
+            h.post(() -> {
+                if (destroyed) return;
+                items.clear(); items.addAll(res);
+                cur = "all";
+                refreshGroups();
+                select("all");
+                baseStatus = items.isEmpty() ? (errs.length() > 0 ? "Sin elementos · " + errs : (tv ? "Sin listas todavía" : "Sin videos todavía")) : items.size() + (tv ? " canales · " : " videos · ") + (removed > 0 ? removed + " repetidos quitados · " : "") + errs;
+                status.setText(baseStatus);
+                if (prefs.getBoolean("validate", false) && !items.isEmpty()) validate();
+            });
+        }).start();
+    }
+
+    // ---------- interfaz ----------
+    boolean isHidden(Item it) { return hiddenUrls.contains(it.url) || hiddenGroups.contains(it.group); }
+
+    void saveHidden() {
+        prefs.edit().putStringSet(tv ? "tvHidden" : "videoHidden", new HashSet<>(hiddenUrls))
+            .putStringSet(tv ? "tvHiddenGroups" : "videoHiddenGroups", new HashSet<>(hiddenGroups)).apply();
+    }
+
+    void refreshGroups() {
+        groupCol.removeAllViews();
+        Map<String, Integer> cnt = new LinkedHashMap<>();
+        int nf = 0, nh = 0, nv = 0;
+        for (Item it : items) {
+            if (isHidden(it)) { nh++; continue; }
+            nv++;
+            cnt.put(it.group, cnt.containsKey(it.group) ? cnt.get(it.group) + 1 : 1);
+            if (favs.contains(it.url)) nf++;
+        }
+        addGroupRow("all", "Todos (" + nv + ")");
+        if (tv && nf > 0) addGroupRow("fav", "★ Favoritos (" + nf + ")");
+        for (Map.Entry<String, Integer> e : cnt.entrySet()) addGroupRow(e.getKey(), e.getKey() + " (" + e.getValue() + ")");
+        if (nh > 0) addGroupRow("hid", "Ocultos (" + nh + ")");
+    }
+
+    void addGroupRow(final String id, String label) {
+        TextView tv = text(label, 16, Color.WHITE, true);
+        tv.setTag(id); tv.setSingleLine(true); tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tv.setPadding(dp(16), dp(11), dp(16), dp(11));
+        tv.setFocusable(true); tv.setClickable(true); tv.setDefaultFocusHighlightEnabled(false);
+        tv.setBackground(id.equals(cur) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
+        tv.setOnFocusChangeListener((v, f) -> {
+            if (f) { if (!id.equals(cur)) select(id); v.setBackground(glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true)); }
+            else v.setBackground(id.equals(cur) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
+        });
+        tv.setOnClickListener(v -> { if (list.getChildCount() > 0) list.getChildAt(0).requestFocus(); });
+        tv.setOnLongClickListener(v -> { groupMenu(id); return true; });
+        groupCol.addView(tv, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    void select(String id) {
+        cur = id; shown = 80;
+        for (int i = 0; i < groupCol.getChildCount(); i++) {
+            View v = groupCol.getChildAt(i);
+            if (!v.hasFocus()) v.setBackground(id.equals(v.getTag()) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
+        }
+        fillList();
+    }
+
+    List<Item> visible() {
+        List<Item> l = new ArrayList<>();
+        for (Item it : items) {
+            boolean hid = isHidden(it);
+            if ("hid".equals(cur)) { if (hid) l.add(it); continue; }
+            if (hid) continue;
+            if ("all".equals(cur) || ("fav".equals(cur) ? favs.contains(it.url) : it.group.equals(cur))) l.add(it);
+        }
+        return l;
+    }
+
+    void afterHideChange() {
+        saveHidden();
+        refreshGroups();
+        if (!"all".equals(cur) && visible().isEmpty()) cur = "all";
+        select(cur);
+        if (list.getChildCount() > 0) list.getChildAt(0).requestFocus();
+    }
+
+    /** Pulsación larga en un canal/video: favorito, ocultar o volver a mostrar. */
+    void itemMenu(final Item it) {
+        final List<String> names = new ArrayList<>(); final List<Runnable> acts = new ArrayList<>();
+        if (isHidden(it)) {
+            names.add("Mostrar de nuevo");
+            acts.add(() -> {
+                hiddenUrls.remove(it.url);
+                if (hiddenGroups.remove(it.group)) Toast.makeText(this, "Grupo «" + it.group + "» mostrado de nuevo", Toast.LENGTH_SHORT).show();
+                afterHideChange();
+            });
+        } else {
+            if (tv) { names.add(favs.contains(it.url) ? "Quitar de favoritos" : "★ Añadir a favoritos"); acts.add(() -> toggleFav(it)); }
+            names.add(tv ? "Ocultar este canal" : "Ocultar este video");
+            acts.add(() -> { hiddenUrls.add(it.url); Toast.makeText(this, "Oculto. Lo encuentras en «Ocultos»", Toast.LENGTH_SHORT).show(); afterHideChange(); });
+        }
+        names.add("Cancelar"); acts.add(() -> { });
+        new AlertDialog.Builder(this).setTitle(it.name).setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
+    }
+
+    /** Pulsación larga en un grupo: ocultarlo entero, o restaurar todo en «Ocultos». */
+    void groupMenu(final String id) {
+        if ("all".equals(id) || "fav".equals(id)) return;
+        final List<String> names = new ArrayList<>(); final List<Runnable> acts = new ArrayList<>();
+        if ("hid".equals(id)) {
+            names.add("Mostrar todos los ocultos");
+            acts.add(() -> { hiddenUrls.clear(); hiddenGroups.clear(); afterHideChange(); });
+        } else {
+            names.add("Ocultar el grupo «" + id + "»");
+            acts.add(() -> { hiddenGroups.add(id); Toast.makeText(this, "Grupo oculto. Lo encuentras en «Ocultos»", Toast.LENGTH_SHORT).show(); afterHideChange(); });
+        }
+        names.add("Cancelar"); acts.add(() -> { });
+        new AlertDialog.Builder(this).setTitle("hid".equals(id) ? "Ocultos" : id).setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
+    }
+
+    void toggleFav(Item it) {
+        if (!favs.remove(it.url)) favs.add(it.url);
+        prefs.edit().putStringSet("tvFav", new HashSet<>(favs)).apply();
+        Toast.makeText(this, favs.contains(it.url) ? "Añadido a favoritos" : "Quitado de favoritos", Toast.LENGTH_SHORT).show();
+        refreshGroups();
+        if ("fav".equals(cur) && visible().isEmpty()) cur = "all";
+        select(cur);
+    }
+
+    void loadLogo(final String url, final ImageView iv) {
+        android.graphics.Bitmap cached = logoCache.get(url);
+        if (cached != null) { iv.setImageBitmap(cached); return; }
+        iv.setTag(url);
+        try {
+            pool.execute(() -> {
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(8000); c.setReadTimeout(8000);
+                    if (c.getResponseCode() != 200) return;
+                    ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                    try (InputStream in = c.getInputStream()) {
+                        byte[] buf = new byte[8192]; int n;
+                        while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); if (bo.size() > 1500000) return; }
+                    }
+                    byte[] raw = bo.toByteArray();
+                    android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options(); o.inJustDecodeBounds = true;
+                    android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
+                    android.graphics.BitmapFactory.Options o2 = new android.graphics.BitmapFactory.Options();
+                    o2.inSampleSize = Math.max(1, o.outWidth / 160);
+                    final android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.length, o2);
+                    if (bm == null) return;
+                    logoCache.put(url, bm);
+                    h.post(() -> { if (url.equals(iv.getTag())) iv.setImageBitmap(bm); });
+                } catch (Throwable ignored) { }
+            });
+        } catch (Exception ignored) { }
+    }
+
+    void fillList() {
+        list.removeAllViews();
+        final List<Item> l = visible();
+        if (l.isEmpty()) {
+            TextView t = text(tv
+                ? "No hay canales todavía.\n\n• «+ Lista»: añade el enlace de tu lista M3U o M3U8 (por ejemplo, de Pastebin).\n• O crea en tu hoja (la de la Biblioteca) una pestaña «Canales» con las columnas nombre, enlace, grupo y logo.\n\nEn la lista: OK reproduce y una pulsación larga permite marcar favorito u ocultar un canal (o un grupo entero desde la columna de la izquierda).\nDockly no incluye listas: usa solo contenido que tengas derecho a ver."
+                : "No hay videos todavía.\n\n• «+ Video»: añade el enlace de un video.\n• O crea en tu hoja (la de la Biblioteca) una pestaña «Videos» con las columnas nombre, grupo y enlace.\n\nPara listas de canales usa la sección TV.\nDockly no incluye contenido: usa solo lo que tengas derecho a ver.", 16, 0xCCFFFFFF, false);
+            t.setPadding(dp(10), dp(10), dp(10), dp(10));
+            list.addView(t);
+            return;
+        }
+        int end = Math.min(l.size(), shown);
+        for (int i = 0; i < end; i++) {
+            final Item it = l.get(i); final int idx = i;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(14), dp(8), dp(18), dp(8));
+            if (tv) {
+                TextView num = text(String.valueOf(i + 1), 15, 0xAAFFFFFF, true);
+                num.setMinWidth(dp(44));
+                row.addView(num);
+                ImageView logo = new ImageView(this);
+                logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                LinearLayout.LayoutParams lg = new LinearLayout.LayoutParams(dp(48), dp(32));
+                lg.setMargins(0, 0, dp(14), 0);
+                row.addView(logo, lg);
+                if (it.logo != null && !it.logo.isEmpty()) loadLogo(it.logo, logo);
+            }
+            TextView nm = text((tv && favs.contains(it.url) ? "★ " : "") + it.name, 17, Color.WHITE, true);
+            nm.setSingleLine(true); nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
+            row.setFocusable(true); row.setClickable(true); row.setDefaultFocusHighlightEnabled(false);
+            row.setOnFocusChangeListener((v, f) -> v.setBackground(f ? glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null));
+            row.setOnClickListener(v -> play(l, idx));
+            row.setOnLongClickListener(v -> { itemMenu(it); return true; });
+            list.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        if (l.size() > end) {
+            final int rest = l.size() - end;
+            TextView more = pill("Mostrar más (" + rest + ")", () -> { shown += 80; fillList(); });
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, -2);
+            mp.setMargins(0, dp(8), 0, 0);
+            list.addView(more, mp);
+        }
+    }
+
+    // ---------- reproducción ----------
+    void play(List<Item> l, int i) { playList = l; playIdx = i; startItem(l.get(i)); }
+
+    void zap(int delta) {
+        if (playList.size() < 2) return;
+        playIdx = (playIdx + delta + playList.size()) % playList.size();
+        startItem(playList.get(playIdx));
+    }
+
+    void digit(int dg) {
+        digits.append(dg);
+        showOverlay("Canal " + digits, true);
+        h.removeCallbacks(digitGo);
+        h.postDelayed(digitGo, 1600);
+    }
+
+    final Runnable digitGo = () -> {
+        int n;
+        try { n = Integer.parseInt(digits.toString()); } catch (Exception e) { n = -1; }
+        digits.setLength(0);
+        if (n >= 1 && n <= playList.size()) { playIdx = n - 1; startItem(playList.get(playIdx)); }
+        else showOverlay("No existe ese canal", false);
+    };
+
+    void startItem(Item it) {
+        releasePlayer();
+        try {
+            DefaultLoadControl lc = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(25000, 60000, 2500, 5000)     // más búfer: arranca con 2,5 s y mantiene hasta 60 s
+                .setTargetBufferBytes(48 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build();
+            player = new ExoPlayer.Builder(this).setLoadControl(lc).build();
+            player.setVideoSurfaceView(surface);
+            player.addListener(new Player.Listener() {
+                @Override public void onPlayerError(PlaybackException e) {
+                    showOverlay("No se pudo reproducir: " + e.getErrorCodeName(), true);
+                }
+                @Override public void onPlaybackStateChanged(int st) {
+                    if (st == Player.STATE_BUFFERING) showOverlay("Cargando…", true);
+                    else if (st == Player.STATE_READY) showOverlay(title, false);
+                    else if (st == Player.STATE_ENDED) stopPlayback();
+                }
+            });
+            title = (tv ? (playIdx + 1) + " · " : "") + it.name;
+            player.setMediaItem(MediaItem.fromUri(it.url));
+            player.prepare();
+            player.play();
+            playing = true;
+            h.removeCallbacks(ticker); h.post(ticker);
+            playerLayer.setVisibility(View.VISIBLE);
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            showOverlay(title, false);
+        } catch (Exception e) {
+            Toast.makeText(this, "No se pudo iniciar el reproductor", Toast.LENGTH_LONG).show();
+            stopPlayback();
+        }
+    }
+
+    String title = "";
+
+    void showOverlay(String msg, boolean persistent) {
+        overlay.setText(msg);
+        overlay.setVisibility(View.VISIBLE);
+        controls.setVisibility(View.VISIBLE);
+        updateBar();
+        h.removeCallbacks(hideOverlay);
+        if (!persistent) h.postDelayed(hideOverlay, 3500);
+    }
+
+    static String clock(long ms) {
+        long s = Math.max(0, ms / 1000), hh = s / 3600, mm = (s % 3600) / 60, ss = s % 60;
+        return hh > 0 ? String.format(Locale.ROOT, "%d:%02d:%02d", hh, mm, ss) : String.format(Locale.ROOT, "%02d:%02d", mm, ss);
+    }
+
+    void updateBar() {
+        if (player == null || controls == null || controls.getVisibility() != View.VISIBLE) return;
+        long dur = player.getDuration(), pos = player.getCurrentPosition(), buf = player.getBufferedPosition();
+        if (dur == C.TIME_UNSET || dur <= 0 || player.isCurrentMediaItemLive()) {
+            timeText.setText("EN VIVO · " + clock(buf - pos > 0 ? buf - pos : 0) + " de búfer");
+            progress.played = 1f; progress.buffered = 1f;
+        } else {
+            timeText.setText(clock(pos) + " / " + clock(dur) + "   ·   cargado hasta " + clock(buf));
+            progress.played = Math.min(1f, pos / (float) dur); progress.buffered = Math.min(1f, buf / (float) dur);
+        }
+        progress.invalidate();
+    }
+
+    void releasePlayer() {
+        h.removeCallbacks(ticker);
+        if (player != null) { try { player.release(); } catch (Exception ignored) { } player = null; }
+    }
+
+    void stopPlayback() {
+        closePanel();
+        releasePlayer();
+        playing = false;
+        playerLayer.setVisibility(View.GONE);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    boolean panelOpen; FrameLayout panelBox; ScrollView panelScroll; LinearLayout panelCol;
+
+    /** Lista de canales encima del video (OK en TV): elegir uno lo reproduce. */
+    void openPanel() {
+        if (playList.isEmpty()) return;
+        panelCol.removeAllViews();
+        int from = Math.max(0, playIdx - 100), to = Math.min(playList.size(), playIdx + 300);
+        View focusMe = null;
+        for (int i = from; i < to; i++) {
+            final int idx = i; Item it = playList.get(i);
+            TextView row = text((i + 1) + "   " + (favs.contains(it.url) ? "★ " : "") + it.name, 17, Color.WHITE, true);
+            row.setSingleLine(true); row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.setPadding(dp(18), dp(11), dp(18), dp(11));
+            row.setFocusable(true); row.setClickable(true); row.setDefaultFocusHighlightEnabled(false);
+            row.setBackground(i == playIdx ? glass(dp(14), dp(1f), 0x33FFFFFF, 0x1AFFFFFF, false) : null);
+            final boolean cur2 = i == playIdx;
+            row.setOnFocusChangeListener((v, f) -> v.setBackground(f ? glass(dp(14), dp(2.5f), 0x40FFFFFF, 0x20FFFFFF, true) : (cur2 ? glass(dp(14), dp(1f), 0x33FFFFFF, 0x1AFFFFFF, false) : null)));
+            row.setOnClickListener(v -> { playIdx = idx; closePanel(); startItem(playList.get(idx)); });
+            panelCol.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            if (i == playIdx) focusMe = row;
+        }
+        panelBox.setVisibility(View.VISIBLE);
+        panelOpen = true;
+        final View fm = focusMe;
+        if (fm != null) { fm.requestFocus(); panelScroll.post(() -> panelScroll.scrollTo(0, Math.max(0, fm.getTop() - dp(160)))); }
+    }
+
+    void closePanel() { panelBox.setVisibility(View.GONE); panelOpen = false; }
+
+    /** Teclas durante la reproducción: se atienden antes que las vistas de la lista oculta. */
+    boolean handlePlayerKey(int code) {
+        if (tv && code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) { digit(code - KeyEvent.KEYCODE_0); return true; }
+        boolean seekable = player.isCurrentMediaItemSeekable() && !player.isCurrentMediaItemLive();
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                if (tv) { openPanel(); return true; }
+                if (player.isPlaying()) { player.pause(); showOverlay("Pausa · " + title, true); } else { player.play(); showOverlay(title, false); }
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                if (player.isPlaying()) { player.pause(); showOverlay("Pausa · " + title, true); } else { player.play(); showOverlay(title, false); }
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_PLAY: player.play(); showOverlay(title, false); return true;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: player.pause(); showOverlay("Pausa · " + title, true); return true;
+            case KeyEvent.KEYCODE_CHANNEL_UP: case KeyEvent.KEYCODE_PAGE_UP: zap(1); return true;
+            case KeyEvent.KEYCODE_CHANNEL_DOWN: case KeyEvent.KEYCODE_PAGE_DOWN: zap(-1); return true;
+            case KeyEvent.KEYCODE_DPAD_UP:                      // como en una lista: arriba = anterior
+                if (tv) { zap(-1); return true; }
+                if (seekable) { player.seekTo(Math.max(0, player.getCurrentPosition() - 60000)); showOverlay("-1 min · " + title, false); }
+                return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN:                    // abajo = siguiente
+                if (tv) { zap(1); return true; }
+                if (seekable) { player.seekTo(player.getCurrentPosition() + 60000); showOverlay("+1 min · " + title, false); }
+                return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                if (seekable) { player.seekTo(player.getCurrentPosition() + 10000); showOverlay("+10 s · " + title, false); }
+                return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_MEDIA_REWIND:
+                if (seekable) { player.seekTo(Math.max(0, player.getCurrentPosition() - 10000)); showOverlay("-10 s · " + title, false); }
+                return true;
+            default: return false;               // volumen, inicio, etc.: los gestiona el sistema
+        }
+    }
+
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (playing && player != null && !panelOpen && e.getKeyCode() != KeyEvent.KEYCODE_BACK) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) { if (handlePlayerKey(e.getKeyCode())) return true; }
+            else if (e.getAction() == KeyEvent.ACTION_UP && isPlayerKey(e.getKeyCode())) return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    static boolean isPlayerKey(int c) {
+        return c == KeyEvent.KEYCODE_DPAD_CENTER || c == KeyEvent.KEYCODE_ENTER || c == KeyEvent.KEYCODE_DPAD_UP || c == KeyEvent.KEYCODE_DPAD_DOWN
+            || c == KeyEvent.KEYCODE_DPAD_LEFT || c == KeyEvent.KEYCODE_DPAD_RIGHT || (c >= KeyEvent.KEYCODE_0 && c <= KeyEvent.KEYCODE_9);
+    }
+
+    void handleBack() { if (panelOpen) closePanel(); else if (playing) stopPlayback(); else finish(); }
+
+    @SuppressWarnings("deprecation") @android.annotation.SuppressLint("GestureBackNavigation")
+    @Override public void onBackPressed() { handleBack(); }
+
+    private void registerBackCallback() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
+    }
+}
