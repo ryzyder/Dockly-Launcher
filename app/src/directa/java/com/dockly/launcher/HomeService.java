@@ -23,8 +23,9 @@ import java.util.Locale;
  */
 public class HomeService extends AccessibilityService {
     static final String PREF = "captureHome", LOG = "homeLog";
-    static final long DELAY_MS = 300, WINDOW_MS = 6000;
-    static final int MAX_LAUNCHES = 6;                 // tope anti-bucle: aperturas por ventana de WINDOW_MS
+    static final long DELAY_MS = 150, BURST_GAP_MS = 800, WINDOW_MS = 6000;
+    static final int MAX_LAUNCHES = 10;                // tope anti-bucle: aperturas por ventana de WINDOW_MS
+    long lastBurst;
 
     final Handler h = new Handler(Looper.getMainLooper());
     final long[] stamps = new long[MAX_LAUNCHES];
@@ -67,7 +68,10 @@ public class HomeService extends AccessibilityService {
         if (e == null || e.getPackageName() == null) return;
         lastPkg = e.getPackageName().toString();
         h.removeCallbacks(launch);
-        h.postDelayed(launch, DELAY_MS);
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastBurst > BURST_GAP_MS) launch.run();   // primer evento de una pulsación: abrir ya
+        lastBurst = now;
+        h.postDelayed(launch, DELAY_MS);                     // y otra vez al terminar la ráfaga, por si Google volvió delante
     }
 
     void log(SharedPreferences prefs, String line) {
