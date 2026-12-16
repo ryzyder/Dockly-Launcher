@@ -361,6 +361,7 @@ public class MainActivity extends Activity {
         final boolean opts = ch.equals("opts");
         final boolean games = ch.equals("games");
         final boolean video = ch.equals("video");
+        final boolean tvg = ch.equals("tv");
         return new Drawable() {
             final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             { p.setColor(Color.WHITE); p.setTextAlign(android.graphics.Paint.Align.CENTER); p.setTextSize(dp(40)); }
@@ -376,6 +377,14 @@ public class MainActivity extends Activity {
                     }
                     p.setStyle(android.graphics.Paint.Style.FILL);
                     c.drawCircle(cx, cy - r.width() * 0.02f, r.width() * 0.07f, p);
+                } else if (tvg) {
+                    // televisor con antenas
+                    float cx = r.centerX(), cy = r.centerY() + r.height() * 0.06f, w = r.width() * 0.38f, hh = r.height() * 0.26f;
+                    p.setStyle(android.graphics.Paint.Style.STROKE);
+                    p.setStrokeWidth(Math.max(2f, r.width() * 0.07f)); p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                    c.drawRoundRect(new android.graphics.RectF(cx - w, cy - hh, cx + w, cy + hh), hh * 0.3f, hh * 0.3f, p);
+                    c.drawLine(cx, cy - hh, cx - w * 0.45f, cy - hh - hh * 0.55f, p);
+                    c.drawLine(cx, cy - hh, cx + w * 0.45f, cy - hh - hh * 0.55f, p);
                 } else if (video) {
                     // pantalla redondeada con triángulo de reproducción
                     float cx = r.centerX(), cy = r.centerY(), w = r.width() * 0.40f, hh = r.height() * 0.30f;
@@ -495,6 +504,8 @@ public class MainActivity extends Activity {
     void buildSystem() {
         computeGrid();
         sysRow.removeAllViews();
+        if (prefs.getBoolean("tvTile", true))
+            sysRow.addView(tile(glyph("tv"), null, 0xFF0F766E, "TV", false, () -> start(new Intent(this, VideoActivity.class).putExtra("tv", true)), null));
         if (prefs.getBoolean("videoTile", true))
             sysRow.addView(tile(glyph("video"), null, 0xFFC2410C, "Video", false, () -> start(new Intent(this, VideoActivity.class)), null));
         if (prefs.getBoolean("gamesTile", true))
@@ -986,11 +997,18 @@ public class MainActivity extends Activity {
         addCat("Juegos", gm);
 
         List<Row> vd = new ArrayList<>();
-        vd.add(new Row("Abrir video", "Listas M3U/M3U8 y la pestaña «Videos» de tu hoja", () -> "", () -> start(new Intent(this, VideoActivity.class)), true));
+        vd.add(new Row("Abrir video", "Videos sueltos: tu pestaña «Videos» y los que añadas", () -> "", () -> start(new Intent(this, VideoActivity.class)), true));
         final boolean vt = prefs.getBoolean("videoTile", true);
         vd.add(new Row("Acceso en la pantalla de inicio", "Muestra el icono de Video junto a tus apps", () -> vt ? "ACTIVADO" : "desactivado",
             () -> { prefs.edit().putBoolean("videoTile", !vt).apply(); buildSystem(); }, false));
         addCat("Video", vd);
+
+        List<Row> tvr = new ArrayList<>();
+        tvr.add(new Row("Abrir TV", "Listas de canales M3U/M3U8, favoritos y zapping", () -> "", () -> start(new Intent(this, VideoActivity.class).putExtra("tv", true)), true));
+        final boolean tt = prefs.getBoolean("tvTile", true);
+        tvr.add(new Row("Acceso en la pantalla de inicio", "Muestra el icono de TV junto a tus apps", () -> tt ? "ACTIVADO" : "desactivado",
+            () -> { prefs.edit().putBoolean("tvTile", !tt).apply(); buildSystem(); }, false));
+        addCat("TV", tvr);
 
         List<Row> net = new ArrayList<>();
         net.add(new Row("Información de red", "Conexión, IP y estado", () -> "", this::networkInfo, false));
