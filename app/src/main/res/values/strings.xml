@@ -1,1 +1,1 @@
-<resources><string name="app_name">Dockly Launcher</string></resources>
+<resources><string name="app_name" translatable="false">Dockly Launcher</string></resources>
