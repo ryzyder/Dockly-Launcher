@@ -306,6 +306,14 @@ public class GamesActivity extends Activity {
         lb.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
         lb.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0xCC000000}));
         c.addView(lb, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        if (g.art == 2 && remoteOf(g) == null) {
+            TextView nt = text("sin carátula", 10, 0xCCFFFFFF, true);
+            nt.setPadding(dp(7), dp(3), dp(7), dp(3));
+            nt.setBackground(glass(dp(20), dp(1f), 0x55000000, 0x55000000, false));
+            FrameLayout.LayoutParams ntp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+            ntp.setMargins(dp(8), dp(8), 0, 0);
+            c.addView(nt, ntp);
+        }
         c.setForeground(glass(dp(14), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
         c.setOnFocusChangeListener((v, f) -> {
             ((FrameLayout) v).setForeground(f ? glass(dp(14), dp(2.5f), 0x00FFFFFF, 0x00FFFFFF, true) : glass(dp(14), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
@@ -404,9 +412,19 @@ public class GamesActivity extends Activity {
         return new ArrayList<>(set);
     }
 
-    String thumbUrl(Games.Sys s, String folder, String name) throws IOException {
-        return "https://thumbnails.libretro.com/" + URLEncoder.encode(s.thumb, "UTF-8").replace("+", "%20") + "/" + folder + "/"
-            + URLEncoder.encode(name, "UTF-8").replace("+", "%20") + ".png";
+    /** Orígenes públicos de carátulas de libretro: el repositorio en GitHub (fiable) y el servidor thumbnails. */
+    List<String> thumbUrls(Games.Sys s, String folder, String name) throws IOException {
+        String n = URLEncoder.encode(name, "UTF-8").replace("+", "%20");
+        String repo = s.thumb.replace(' ', '_').replace('&', '_');
+        List<String> l = new ArrayList<>();
+        l.add("https://raw.githubusercontent.com/libretro-thumbnails/" + repo + "/master/" + folder + "/" + n + ".png");
+        l.add("https://thumbnails.libretro.com/" + URLEncoder.encode(s.thumb, "UTF-8").replace("+", "%20") + "/" + folder + "/" + n + ".png");
+        return l;
+    }
+
+    String firstExisting(Games.Sys s, String folder, String name) throws IOException {
+        for (String u : thumbUrls(s, folder, name)) if (exists(u)) return u;
+        return null;
     }
 
     boolean exists(String u) {
@@ -423,8 +441,8 @@ public class GamesActivity extends Activity {
         try {
             String found = null;
             List<String> names = candidates(g);
-            for (String n : names) { String u = thumbUrl(s, "Named_Boxarts", n); if (exists(u)) { found = u; break; } if (stopArt) return false; }
-            if (found == null) { String u = thumbUrl(s, "Named_Snaps", names.get(0)); if (exists(u)) found = u; }
+            for (String n : names) { found = firstExisting(s, "Named_Boxarts", n); if (found != null) break; if (stopArt) return false; }
+            if (found == null) found = firstExisting(s, "Named_Snaps", names.get(0));
             if (found == null) return false;
             HttpURLConnection c = (HttpURLConnection) new URL(found).openConnection();
             c.setConnectTimeout(10000); c.setReadTimeout(15000);
@@ -463,7 +481,8 @@ public class GamesActivity extends Activity {
             Games.save(getFilesDir(), games);
             final int fok = ok;
             busy = false;
-            h.post(() -> { if (!destroyed) { status.setText("Carátulas encontradas: " + fok); select(cur); } });
+            final int fmiss = todo.size() - ok;
+            h.post(() -> { if (!destroyed) { status.setText("Carátulas: " + fok + " encontradas · " + fmiss + " sin carátula"); select(cur); } });
         }).start();
     }
 
@@ -710,7 +729,7 @@ public class GamesActivity extends Activity {
         if (managed) { names.add("Eliminar archivo de la carpeta de Dockly"); acts.add(() -> confirmDelete(g, f)); }
         names.add("Quitar de la lista"); acts.add(() -> { games.remove(g); Games.save(getFilesDir(), games); refreshSystems(); select(cur); });
         names.add("Cancelar"); acts.add(() -> { });
-        new AlertDialog.Builder(this).setTitle(g.name).setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
+        new AlertDialog.Builder(this).setTitle(g.name + (g.art == 1 ? "  ·  carátula encontrada" : g.art == 2 ? "  ·  sin carátula" : "")).setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
     }
 
     void confirmDelete(final Games.Game g, final File f) {
