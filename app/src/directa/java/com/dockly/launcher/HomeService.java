@@ -3,6 +3,8 @@ package com.dockly.launcher;
 import android.accessibilityservice.AccessibilityService;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.accessibility.AccessibilityEvent;
 
 import java.text.SimpleDateFormat;
@@ -15,28 +17,44 @@ import java.util.Locale;
  * «Mantener Dockly como inicio» y este servicio, Dockly se vuelve a abrir cuando aparece el launcher
  * original. Solo reacciona a esos dos paquetes (ver home_service.xml). Guarda un pequeño registro
  * de diagnóstico (paquete, hora y resultado) que se ve en Opciones.
+ *
+ * El launcher original emite varios eventos seguidos (FrameLayout, MainActivity…). Se espera a que
+ * termine la ráfaga (DELAY_MS tras el último) y entonces se abre Dockly, para que Google no quede encima.
  */
 public class HomeService extends AccessibilityService {
     static final String PREF = "captureHome", LOG = "homeLog";
-    long lastLaunch;
+    static final long DELAY_MS = 300, WINDOW_MS = 6000;
+    static final int MAX_LAUNCHES = 6;                 // tope anti-bucle: aperturas por ventana de WINDOW_MS
+
+    final Handler h = new Handler(Looper.getMainLooper());
+    final long[] stamps = new long[MAX_LAUNCHES];
+    int idx;
+    String lastPkg = "";
+
+    final Runnable launch = new Runnable() {
+        @Override public void run() {
+            SharedPreferences prefs = getSharedPreferences("launcher", MODE_PRIVATE);
+            long now = android.os.SystemClock.uptimeMillis();
+            long oldest = stamps[idx];
+            String res;
+            if (!prefs.getBoolean(PREF, false)) res = "ignorado (opción desactivada)";
+            else if (oldest != 0 && now - oldest < WINDOW_MS) res = "ignorado (tope anti-bucle)";
+            else {
+                stamps[idx] = now; idx = (idx + 1) % MAX_LAUNCHES;
+                Intent i = new Intent(HomeService.this, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                try { startActivity(i); res = "Dockly abierto"; }
+                catch (Exception ex) { res = "ERROR: " + ex.getClass().getSimpleName(); }
+            }
+            log(prefs, lastPkg + " → " + res);
+        }
+    };
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e == null || e.getPackageName() == null) return;
-        SharedPreferences prefs = getSharedPreferences("launcher", MODE_PRIVATE);
-        String pkg = e.getPackageName().toString();
-        boolean on = prefs.getBoolean(PREF, false);
-        long now = android.os.SystemClock.uptimeMillis();
-        String res;
-        if (!on) res = "ignorado (opción desactivada)";
-        else if (now - lastLaunch < 1500) res = "ignorado (pausa anti-bucle)";
-        else {
-            lastLaunch = now;
-            Intent i = new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-            try { startActivity(i); res = "Dockly abierto"; }
-            catch (Exception ex) { res = "ERROR: " + ex.getClass().getSimpleName(); }
-        }
-        log(prefs, pkg + " " + (e.getClassName() == null ? "" : e.getClassName().toString().substring(e.getClassName().toString().lastIndexOf('.') + 1)) + " → " + res);
+        lastPkg = e.getPackageName().toString();
+        h.removeCallbacks(launch);
+        h.postDelayed(launch, DELAY_MS);
     }
 
     void log(SharedPreferences prefs, String line) {
@@ -47,5 +65,6 @@ public class HomeService extends AccessibilityService {
         prefs.edit().putString(LOG, sb.toString()).apply();
     }
 
-    @Override public void onInterrupt() { }
+    @Override public void onInterrupt() { h.removeCallbacks(launch); }
+    @Override public boolean onUnbind(Intent i) { h.removeCallbacks(launch); return super.onUnbind(i); }
 }
