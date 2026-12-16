@@ -9,8 +9,13 @@ android {
         applicationId 'com.dockly.launcher'
         minSdk 26
         targetSdk 36
-        versionCode 3
-        versionName '1.2'
+        // Solo se edita appVersion (hasta 4 cifras: 1.2.1 o 1.2.1.1). versionCode se calcula solo
+        // y siempre sube: mayor*1.000.000 + menor*10.000 + parche*100 + revisión.
+        def appVersion = '1.2.0'
+        versionName appVersion
+        def vp = appVersion.tokenize('.').collect { it as int }
+        while (vp.size() < 4) vp << 0
+        versionCode vp[0] * 1000000 + vp[1] * 10000 + vp[2] * 100 + vp[3]
     }
     // directa = fuera de Google Play (autoactualización y captura de Inicio por accesibilidad).
     // play    = para Google Play: SIN esas funciones ni su código/manifest.

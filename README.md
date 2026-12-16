@@ -24,6 +24,7 @@ Requisitos: JDK 17, Android SDK (platform 37.2), Gradle 9.9.4, AGP 9.5.3.
 3. Dos sabores:
    - `./gradlew assembleDirectaRelease` → `app/build/outputs/apk/directa/release/app-directa-release.apk`. Para distribuir fuera de Google Play: incluye autoactualización desde GitHub Releases y la opción «Mantener Dockly como inicio» (servicio de accesibilidad, opcional).
    - `./gradlew bundlePlayRelease` → `app/build/outputs/bundle/playRelease/app-play-release.aab`. Para Google Play: **sin** accesibilidad ni autoactualización, ni en el código ni en el manifest.
+   - Versiones: solo se edita `appVersion` en `app/build.gradle` (hasta 4 cifras, p. ej. `1.2.1` o `1.2.1.1`); `versionCode` se calcula solo. El tag del release es `v` + esa versión.
    - Regla del proyecto: nada que use `su`, accesibilidad u otras APIs que Play no admita puede entrar en `main` ni en el sabor `play`; va solo en `src/directa`.
 
 Paquete: `com.dockly.launcher`. minSdk 26, targetSdk 34.
