@@ -644,6 +644,7 @@ public class MainActivity extends Activity {
     void applyTheme() {
         rootView.setBackground(makeBackdrop());
         kioskView.setBackground(makeBackdrop());
+        if (panelRoot != null) panelRoot.setBackground(makeBackdrop());
     }
 
     void themeMenu() {
@@ -849,19 +850,39 @@ public class MainActivity extends Activity {
     }
 
     // ---------- opciones del launcher ----------
-    void optionsMenu() {
+    // ---------- panel de opciones por categorías ----------
+    static class Row {
+        final String label, desc; final java.util.function.Supplier<String> value; final Runnable act; final boolean closes;
+        Row(String label, String desc, java.util.function.Supplier<String> value, Runnable act, boolean closes) {
+            this.label = label; this.desc = desc; this.value = value; this.act = act; this.closes = closes;
+        }
+    }
+
+    android.app.Dialog panelDlg; FrameLayout panelRoot; LinearLayout panelCats, panelItems;
+    final List<String> pcNames = new ArrayList<>(); final List<List<Row>> pcRows = new ArrayList<>(); int pcSel = 0;
+
+    String themeName() {
+        String id = prefs.getString("theme", "midnight");
+        if (Themes.IMAGE.equals(id)) return "Imagen propia";
+        if ("ocean".equals(id)) id = "ocean_night";
+        for (String[] sc : Themes.SCENES) if (sc[0].equals(id)) return sc[1].replace(" (animado)", "");
+        return Themes.byId(id).name.replace(" (por defecto)", "");
+    }
+
+    void addCat(String name, List<Row> rows) { if (!rows.isEmpty()) { pcNames.add(name); pcRows.add(rows); } }
+
+    void buildCats() {
+        pcNames.clear(); pcRows.clear();
         final boolean wd = prefs.getBoolean("watchdog", true), kk = prefs.getBoolean("kiosk", false);
-        final List<String> names = new ArrayList<>();
-        final List<Runnable> acts = new ArrayList<>();
-        names.add("Abrir biblioteca"); acts.add(() -> {
-            if (prefs.getString("catalogUrl", "").trim().isEmpty()) catalogUrlDialog(true);
-            else start(new Intent(this, StoreActivity.class));
-        });
-        names.add("Tema y fondo…"); acts.add(this::themeMenu);
-        names.add("Vigilante de la app de inicio: " + (wd ? "ACTIVADO" : "desactivado"));
-        acts.add(() -> { prefs.edit().putBoolean("watchdog", !wd).apply(); onUserInput(); optionsMenu(); });
-        names.add("Modo kiosco: " + (kk ? "ACTIVADO" : "desactivado"));
-        acts.add(() -> {
+
+        List<Row> look = new ArrayList<>();
+        look.add(new Row("Tema y fondo", "Escenas animadas, colores, difuminado e imagen propia", this::themeName, this::themeMenu, false));
+        addCat("Apariencia", look);
+
+        List<Row> home = new ArrayList<>();
+        home.add(new Row("Vigilante de la app de inicio", "Reabre la app de inicio si se cierra", () -> wd ? "ACTIVADO" : "desactivado",
+            () -> { prefs.edit().putBoolean("watchdog", !wd).apply(); onUserInput(); }, false));
+        home.add(new Row("Modo kiosco", "Bloquea el launcher tras 1 min sin uso (Atrás ×10 lo abre)", () -> kk ? "ACTIVADO" : "desactivado", () -> {
             if (!kk && autoPkg() == null) {
                 Toast.makeText(this, "Primero marca una app con «Abrir al iniciar el sistema»", Toast.LENGTH_LONG).show();
             } else {
@@ -869,30 +890,164 @@ public class MainActivity extends Activity {
                 unlocked = true;
                 onUserInput();
                 if (!kk) Toast.makeText(this, "Kiosco activo. Se bloqueará tras 1 min sin uso. Para abrir el menú: Atrás ×10", Toast.LENGTH_LONG).show();
-                optionsMenu();
             }
-        });
+        }, false));
         if (BuildConfig.HOME_CAPTURE) {
             final boolean cap = prefs.getBoolean("captureHome", false) && homeServiceEnabled();
-            names.add("Mantener Dockly como inicio (accesibilidad): " + (cap ? "ACTIVADO" : "desactivado"));
-            acts.add(() -> toggleHomeCapture(cap));
-            names.add("Diagnóstico de accesibilidad");
-            acts.add(() -> {
+            home.add(new Row("Mantener Dockly como inicio", "Accesibilidad: vuelve a Dockly si el launcher original toma el control", () -> cap ? "ACTIVADO" : "desactivado",
+                () -> toggleHomeCapture(cap), false));
+            home.add(new Row("Diagnóstico de accesibilidad", "Últimos eventos del servicio", () -> "", () -> {
                 String lg = prefs.getString("homeLog", "");
                 new AlertDialog.Builder(this).setTitle("Diagnóstico")
                     .setMessage("Servicio activo: " + (homeServiceEnabled() ? "sí" : "no") + "\nOpción: " + (prefs.getBoolean("captureHome", false) ? "activada" : "desactivada")
                         + "\n\nÚltimos eventos:\n" + (lg.isEmpty() ? "(ninguno todavía: pulsa Inicio y vuelve aquí)" : lg))
                     .setPositiveButton("Cerrar", null).show();
+            }, false));
+        }
+        addCat("Inicio y kiosco", home);
+
+        List<Row> apps = new ArrayList<>();
+        final int nh = prefs.getStringSet("hidden", Collections.<String>emptySet()).size();
+        if (nh > 0) apps.add(new Row("Mostrar apps ocultas", "Vuelve a mostrar las apps que ocultaste", () -> nh + " ocultas",
+            () -> { prefs.edit().remove("hidden").apply(); buildSystem(); buildApps(); }, false));
+        addCat("Apps", apps);
+
+        List<Row> lib = new ArrayList<>();
+        lib.add(new Row("Abrir biblioteca", "Catálogo de apps de tu hoja de Google", () -> "", () -> {
+            if (prefs.getString("catalogUrl", "").trim().isEmpty()) catalogUrlDialog(true);
+            else start(new Intent(this, StoreActivity.class));
+        }, true));
+        lib.add(new Row("ID de la hoja", "Cambia la hoja de Google Sheets del catálogo", () -> {
+            String u = prefs.getString("catalogUrl", "").trim();
+            return u.isEmpty() ? "sin configurar" : (u.length() > 14 ? u.substring(0, 12) + "…" : u);
+        }, () -> catalogUrlDialog(false), false));
+        addCat("Biblioteca", lib);
+
+        List<Row> net = new ArrayList<>();
+        net.add(new Row("Información de red", "Conexión, IP y estado", () -> "", this::networkInfo, false));
+        addCat("Red", net);
+
+        List<Row> upd = new ArrayList<>();
+        if (BuildConfig.SELF_UPDATE) upd.add(new Row("Buscar actualización", "Instalada: " + BuildConfig.VERSION_NAME, () -> "",
+            () -> start(new Intent(this, UpdateActivity.class)), true));
+        addCat("Actualizaciones", upd);
+    }
+
+    void optionsMenu() {
+        if (panelDlg != null && panelDlg.isShowing()) { refreshPanel(-1); return; }
+        panelDlg = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackground(makeBackdrop());
+        panelRoot = root;
+
+        TextView title = text("Opciones", 28, Color.WHITE, true);
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        tp.setMargins(dp(48), dp(26), 0, 0);
+        root.addView(title, tp);
+        TextView ver = text("Dockly " + BuildConfig.VERSION_NAME, 13, 0x99FFFFFF, false);
+        FrameLayout.LayoutParams vp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        vp.setMargins(0, dp(38), dp(48), 0);
+        root.addView(ver, vp);
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, -1);
+        bp.setMargins(dp(48), dp(84), dp(48), dp(36));
+        root.addView(body, bp);
+
+        panelCats = new LinearLayout(this);
+        panelCats.setOrientation(LinearLayout.VERTICAL);
+        panelCats.setPadding(dp(12), dp(12), dp(12), dp(12));
+        panelCats.setBackground(new Glass(dp(26), dp(1.2f), 0x2AB4D2FF, 0x0C9BBCFF, false));
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(dp(250), -2);
+        body.addView(panelCats, cl);
+
+        ScrollView sc = new ScrollView(this);
+        sc.setFillViewport(false);
+        panelItems = new LinearLayout(this);
+        panelItems.setOrientation(LinearLayout.VERTICAL);
+        panelItems.setPadding(dp(12), dp(12), dp(12), dp(12));
+        sc.addView(panelItems, new ScrollView.LayoutParams(-1, -2));
+        sc.setBackground(new Glass(dp(26), dp(1.2f), 0x2AB4D2FF, 0x0C9BBCFF, false));
+        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(0, -1, 1f);
+        il.setMargins(dp(18), 0, 0, 0);
+        body.addView(sc, il);
+
+        panelDlg.setContentView(root);
+        panelDlg.setOnDismissListener(d -> { panelDlg = null; panelRoot = null; panelCats = null; panelItems = null; });
+        pcSel = 0;
+        refreshPanel(-1);
+        panelDlg.show();
+        if (panelDlg.getWindow() != null) panelDlg.getWindow().setLayout(-1, -1);
+        if (panelCats.getChildCount() > 0) panelCats.getChildAt(0).requestFocus();
+    }
+
+    void refreshPanel(int rowIdx) {
+        if (panelCats == null) return;
+        buildCats();
+        if (pcSel >= pcNames.size()) pcSel = 0;
+        panelCats.removeAllViews();
+        for (int i = 0; i < pcNames.size(); i++) {
+            final int ci = i;
+            TextView tv = text(pcNames.get(i), 18, Color.WHITE, true);
+            tv.setPadding(dp(18), dp(12), dp(18), dp(12));
+            tv.setFocusable(true); tv.setClickable(true);
+            tv.setBackground(i == pcSel ? new Glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
+            tv.setOnFocusChangeListener((v, f) -> {
+                if (f) { pcSel = ci; styleCats(); fillItems(); v.setBackground(new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true)); }
+                else v.setBackground(ci == pcSel ? new Glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
             });
+            tv.setOnClickListener(v -> { if (panelItems.getChildCount() > 0) panelItems.getChildAt(0).requestFocus(); });
+            panelCats.addView(tv, new LinearLayout.LayoutParams(-1, -2));
         }
-        if (BuildConfig.SELF_UPDATE) { names.add("Buscar actualización"); acts.add(() -> start(new Intent(this, UpdateActivity.class))); }
-        names.add("Información de red"); acts.add(this::networkInfo);
-        if (!prefs.getStringSet("hidden", Collections.<String>emptySet()).isEmpty()) {
-            names.add("Mostrar apps ocultas");
-            acts.add(() -> { prefs.edit().remove("hidden").apply(); buildSystem(); buildApps(); });
+        fillItems();
+        if (rowIdx >= 0 && rowIdx < panelItems.getChildCount()) panelItems.getChildAt(rowIdx).requestFocus();
+        else if (rowIdx < 0 && pcSel < panelCats.getChildCount()) panelCats.getChildAt(pcSel).requestFocus();
+    }
+
+    void styleCats() {
+        for (int i = 0; i < panelCats.getChildCount(); i++) {
+            View v = panelCats.getChildAt(i);
+            if (!v.hasFocus()) v.setBackground(i == pcSel ? new Glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
         }
-        names.add("Cerrar"); acts.add(() -> { });
-        new AlertDialog.Builder(this).setTitle("Opciones").setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
+    }
+
+    void fillItems() {
+        if (panelItems == null) return;
+        panelItems.removeAllViews();
+        if (pcSel < 0 || pcSel >= pcRows.size()) return;
+        final List<Row> rows = pcRows.get(pcSel);
+        for (int i = 0; i < rows.size(); i++) {
+            final Row r = rows.get(i); final int idx = i;
+            final LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(18), dp(12), dp(18), dp(12));
+            LinearLayout left = new LinearLayout(this);
+            left.setOrientation(LinearLayout.VERTICAL);
+            left.addView(text(r.label, 18, Color.WHITE, true));
+            if (r.desc != null && !r.desc.isEmpty()) {
+                TextView d2 = text(r.desc, 13, 0xAAFFFFFF, false);
+                left.addView(d2);
+            }
+            row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
+            String val = r.value.get();
+            if (val != null && !val.isEmpty()) {
+                TextView vt = text(val, 16, "ACTIVADO".equals(val) ? 0xFF30D158 : 0xFFB8C4D9, true);
+                vt.setPadding(dp(16), 0, 0, 0);
+                row.addView(vt);
+            }
+            row.setFocusable(true); row.setClickable(true);
+            row.setOnFocusChangeListener((v, f) -> v.setBackground(f ? new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null));
+            row.setOnClickListener(v -> {
+                if (r.closes && panelDlg != null) panelDlg.dismiss();
+                r.act.run();
+                if (!r.closes) refreshPanel(idx);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.setMargins(0, dp(2), 0, dp(2));
+            panelItems.addView(row, lp);
+        }
     }
 
     void catalogUrlDialog(final boolean thenOpen) {
@@ -1005,6 +1160,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (panelDlg != null && panelDlg.isShowing()) refreshPanel(-1);
         hideBars();
         List<ResolveInfo> now = queryApps();
         StringBuilder sg = new StringBuilder();
