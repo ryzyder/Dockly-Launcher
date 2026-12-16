@@ -83,31 +83,17 @@ public class UpdateActivity extends Activity {
         progress.show();
         new Thread(() -> {
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
+                // Sin la API de GitHub (límite de 60 consultas por hora y por IP, que daba 403):
+                // /releases/latest redirige a /releases/tag/<versión>, y el APK sigue el nombre Dockly-<versión>.apk.
+                HttpURLConnection c = (HttpURLConnection) new URL("https://github.com/" + REPO + "/releases/latest").openConnection();
                 c.setConnectTimeout(15000); c.setReadTimeout(20000);
-                c.setRequestProperty("Accept", "application/vnd.github+json");
-                if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
-                String body;
-                try (InputStream in = c.getInputStream()) {
-                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-                    byte[] buf = new byte[8192]; int n;
-                    while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-                    body = bo.toString("UTF-8");
-                }
-                JSONObject rel = new JSONObject(body);
-                final String tag = rel.optString("tag_name", "");
-                String url = null, sha = "";
-                JSONArray assets = rel.optJSONArray("assets");
-                for (int i = 0; assets != null && i < assets.length(); i++) {
-                    JSONObject a = assets.getJSONObject(i);
-                    if (a.optString("name").endsWith(".apk")) {
-                        url = a.optString("browser_download_url");
-                        String dg = a.optString("digest", "");
-                        if (dg.startsWith("sha256:")) sha = dg.substring(7);
-                        break;
-                    }
-                }
-                final String fu = url, fs = sha, notes = rel.optString("body", "");
+                c.setInstanceFollowRedirects(false);
+                int code = c.getResponseCode();
+                String loc = c.getHeaderField("Location");
+                if (code < 300 || code >= 400 || loc == null || !loc.contains("/tag/")) throw new IOException("HTTP " + code);
+                final String tag = java.net.URLDecoder.decode(loc.substring(loc.lastIndexOf("/tag/") + 5), "UTF-8");
+                String url = "https://github.com/" + REPO + "/releases/download/" + tag + "/Dockly-" + tag + ".apk", sha = "";
+                final String fu = url, fs = sha, notes = "";
                 final String cur = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
                 h.post(() -> {
                     progress.dismiss();
