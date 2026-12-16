@@ -1096,8 +1096,15 @@ public class MainActivity extends Activity {
         if (panelCats.getChildCount() > 0) panelCats.getChildAt(0).requestFocus();
     }
 
+    boolean panelRebuilding;      // mientras se reconstruye el panel, el foco que salta a la primera categoría no debe cambiar de categoría
+
     void refreshPanel(int rowIdx) {
         if (panelCats == null) return;
+        panelRebuilding = true;
+        try { refreshPanelInner(rowIdx); } finally { panelRebuilding = false; }
+    }
+
+    void refreshPanelInner(int rowIdx) {
         buildCats();
         if (pcSel >= pcNames.size()) pcSel = 0;
         panelCats.removeAllViews();
@@ -1108,7 +1115,8 @@ public class MainActivity extends Activity {
             tv.setFocusable(true); tv.setClickable(true);
             tv.setBackground(i == pcSel ? new Glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
             tv.setOnFocusChangeListener((v, f) -> {
-                if (f) { restoreBackdrop(); pcSel = ci; styleCats(); fillItems(); v.setBackground(new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true)); }
+                if (f && panelRebuilding) v.setBackground(new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true));
+                else if (f) { restoreBackdrop(); pcSel = ci; styleCats(); fillItems(); v.setBackground(new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true)); }
                 else v.setBackground(ci == pcSel ? new Glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
             });
             tv.setOnClickListener(v -> { if (panelItems.getChildCount() > 0) panelItems.getChildAt(0).requestFocus(); });
