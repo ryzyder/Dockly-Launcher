@@ -291,6 +291,10 @@ public class GamesActivity extends Activity {
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{s.color, dark});
         bg.setCornerRadius(dp(14));
         c.setBackground(bg);
+        c.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(14)); }
+        });
+        c.setClipToOutline(true);
         final ImageView iv = new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         iv.setOutlineProvider(new ViewOutlineProvider() {
