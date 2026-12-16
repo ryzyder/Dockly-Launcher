@@ -1005,7 +1005,7 @@ public class MainActivity extends Activity {
         vd.add(new Row("Quitar enlaces repetidos", "Filtro global en Video y TV: un mismo enlace solo aparece una vez", () -> dd ? "ACTIVADO" : "desactivado",
             () -> prefs.edit().putBoolean("dedupe", !dd).apply(), false));
         final boolean vl = prefs.getBoolean("validate", false);
-        vd.add(new Row("Validar enlaces al cargar", "Comprueba que respondan y quita los caídos (tarda según la lista). También está el botón «Validar»", () -> vl ? "ACTIVADO" : "desactivado",
+        vd.add(new Row("Validar enlaces al cargar", "Quita los enlaces caídos. Recuerda el resultado 24 h para no repetir. El botón «Validar» vuelve a comprobar todo", () -> vl ? "ACTIVADO" : "desactivado",
             () -> prefs.edit().putBoolean("validate", !vl).apply(), false));
         addCat("Video", vd);
 
@@ -1016,7 +1016,7 @@ public class MainActivity extends Activity {
             () -> { prefs.edit().putBoolean("tvTile", !tt).apply(); buildSystem(); }, false));
         tvr.add(new Row("Quitar enlaces repetidos", "Filtro global: un mismo enlace solo aparece una vez", () -> dd ? "ACTIVADO" : "desactivado",
             () -> prefs.edit().putBoolean("dedupe", !dd).apply(), false));
-        tvr.add(new Row("Validar enlaces al cargar", "Comprueba que respondan y quita los caídos (tarda según la lista). También está el botón «Validar»", () -> vl ? "ACTIVADO" : "desactivado",
+        tvr.add(new Row("Validar enlaces al cargar", "Quita los enlaces caídos. Recuerda el resultado 24 h para no repetir. El botón «Validar» vuelve a comprobar todo", () -> vl ? "ACTIVADO" : "desactivado",
             () -> prefs.edit().putBoolean("validate", !vl).apply(), false));
         addCat("TV", tvr);
 

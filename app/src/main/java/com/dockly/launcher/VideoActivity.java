@@ -148,7 +148,7 @@ public class VideoActivity extends Activity {
         bar.addView(space());
         bar.addView(pill("Actualizar", this::reload));
         bar.addView(space());
-        bar.addView(pill("Validar", this::validate));
+        bar.addView(pill("Validar", () -> validate(true)));
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         bp.setMargins(0, dp(14), dp(44), 0);
         root.addView(bar, bp);
@@ -298,10 +298,50 @@ public class VideoActivity extends Activity {
         return bo.toString("UTF-8");
     }
 
-    /** ¿Responde el enlace? Pide solo los primeros bytes. Se recuerda 20 minutos. */
-    static boolean isAlive(String url) {
+    // ---------- caché de validación (se guarda en el equipo para no repetir comprobaciones) ----------
+    static final long FRESH_MS = 24L * 3600 * 1000;           // un resultado vale 24 horas
+    static java.io.File probeFile; static boolean probeLoaded;
+
+    static synchronized void loadProbes(java.io.File dir) {
+        if (probeLoaded) return;
+        probeLoaded = true;
+        probeFile = new java.io.File(dir, "video_probe.txt");
+        try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(probeFile), "UTF-8"))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                int a = line.indexOf('|'), b = a < 0 ? -1 : line.indexOf('|', a + 1);
+                if (b < 0) continue;
+                try { probed.put(line.substring(b + 1), new long[]{Long.parseLong(line.substring(a + 1, b)), line.charAt(0) == '1' ? 1 : 0}); } catch (Exception ignored) { }
+            }
+        } catch (Exception ignored) { }
+    }
+
+    static synchronized void saveProbes() {
+        if (probeFile == null) return;
+        long now = System.currentTimeMillis();
+        java.io.File tmp = new java.io.File(probeFile.getPath() + ".tmp");
+        try (java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(tmp), "UTF-8")) {
+            int n = 0;
+            for (Map.Entry<String, long[]> e : probed.entrySet()) {
+                if (now - e.getValue()[0] > FRESH_MS || ++n > 30000) continue;
+                w.write((e.getValue()[1] == 1 ? "1|" : "0|") + e.getValue()[0] + "|" + e.getKey() + System.lineSeparator());
+            }
+        } catch (Exception e) { return; }
+        if (probeFile.exists()) probeFile.delete();
+        tmp.renameTo(probeFile);
+    }
+
+    /** -1 sin resultado reciente, 1 responde, 0 caído. */
+    static int cachedState(String url) {
         long[] c = probed.get(url);
-        if (c != null && System.currentTimeMillis() - c[0] < 20 * 60000L) return c[1] == 1;
+        if (c == null || System.currentTimeMillis() - c[0] > FRESH_MS) return -1;
+        return (int) c[1];
+    }
+
+    /** ¿Responde el enlace? Pide solo los primeros bytes. */
+    static boolean isAlive(String url) {
+        int st = cachedState(url);
+        if (st >= 0) return st == 1;
         boolean ok = false;
         try {
             HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
@@ -317,39 +357,59 @@ public class VideoActivity extends Activity {
         return ok;
     }
 
-    /** Quita de la lista los enlaces que no responden. Trabaja en segundo plano; la lista se actualiza al terminar. */
-    void validate() {
+    /** Quita de la lista (en pantalla) los enlaces caídos. Solo desde el hilo principal. */
+    void removeDead(Set<String> dead) {
+        if (dead.isEmpty()) return;
+        java.util.Iterator<Item> itr = items.iterator();
+        while (itr.hasNext()) if (dead.contains(itr.next().url)) itr.remove();
+        Set<String> groups = new HashSet<>();
+        for (Item it : items) groups.add(it.group);
+        if (!"all".equals(cur) && !"fav".equals(cur) && !"hid".equals(cur) && !groups.contains(cur)) cur = "all";
+        refreshGroups(); select(cur);
+    }
+
+    /** Quita los enlaces que no responden. Lo ya comprobado en las últimas 24 h se aplica al instante; force = volver a comprobar todo. */
+    void validate(final boolean force) {
         final int gen = ++valGen;
+        loadProbes(getFilesDir());
         final List<String> urls = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (Item it : items) if (seen.add(it.url)) urls.add(it.url);
         if (urls.isEmpty()) return;
         final String base = baseStatus;
-        status.setText(base + " · Validando 0/" + urls.size());
+        final List<String> todo = new ArrayList<>();
+        final Set<String> dead = java.util.Collections.synchronizedSet(new HashSet<String>());
+        int known = 0;
+        for (String u : urls) {
+            if (force) { probed.remove(u); todo.add(u); continue; }
+            int st = cachedState(u);
+            if (st < 0) todo.add(u); else { known++; if (st == 0) dead.add(u); }
+        }
+        final int total = urls.size(), already = known, before = items.size();
+        removeDead(new HashSet<>(dead));                              // lo ya sabido se quita al momento
+        if (todo.isEmpty()) {
+            status.setText(base + " · " + (before - items.size()) + " caídos quitados (resultado guardado, sin comprobar de nuevo)");
+            return;
+        }
+        status.setText(base + " · Validando " + already + "/" + total);
         new Thread(() -> {
             java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(12);
-            final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
-            final Set<String> dead = java.util.Collections.synchronizedSet(new HashSet<String>());
-            final int total = urls.size();
-            for (final String u : urls) ex.execute(() -> {
+            final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger(already);
+            for (final String u : todo) ex.execute(() -> {
                 if (gen != valGen || destroyed) return;
                 if (!isAlive(u)) dead.add(u);
                 final int n = done.incrementAndGet();
                 if (n % 10 == 0) h.post(() -> { if (gen == valGen) status.setText(base + " · Validando " + n + "/" + total); });
+                if (n % 100 == 0) saveProbes();
             });
             ex.shutdown();
-            try { ex.awaitTermination(90, java.util.concurrent.TimeUnit.MINUTES); } catch (InterruptedException e) { ex.shutdownNow(); return; }
+            try { ex.awaitTermination(90, java.util.concurrent.TimeUnit.MINUTES); } catch (InterruptedException e) { ex.shutdownNow(); }
+            saveProbes();                                             // se guarda aunque se haya cancelado: lo comprobado no se pierde
             if (gen != valGen || destroyed) return;
             h.post(() -> {
                 if (gen != valGen || destroyed) return;
-                int before = items.size();
-                java.util.Iterator<Item> itr = items.iterator();
-                while (itr.hasNext()) if (dead.contains(itr.next().url)) itr.remove();
-                Set<String> groups = new HashSet<>();
-                for (Item it : items) groups.add(it.group);
-                if (!"all".equals(cur) && !"fav".equals(cur) && !groups.contains(cur)) cur = "all";
-                refreshGroups(); select(cur);
-                status.setText(base + " · " + (before - items.size()) + " caídos quitados de " + total);
+                removeDead(new HashSet<>(dead));
+                status.setText(base + " · " + (before - items.size()) + " caídos quitados de " + total + " (" + already + " ya estaban comprobados)");
             });
         }).start();
     }
@@ -492,7 +552,7 @@ public class VideoActivity extends Activity {
                 select("all");
                 baseStatus = items.isEmpty() ? (errs.length() > 0 ? "Sin elementos · " + errs : (tv ? "Sin listas todavía" : "Sin videos todavía")) : items.size() + (tv ? " canales · " : " videos · ") + (removed > 0 ? removed + " repetidos quitados · " : "") + errs;
                 status.setText(baseStatus);
-                if (prefs.getBoolean("validate", false) && !items.isEmpty()) validate();
+                if (prefs.getBoolean("validate", false) && !items.isEmpty()) validate(false);
             });
         }).start();
     }
