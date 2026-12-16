@@ -37,18 +37,18 @@ final class Games {
     }
 
     static final Sys[] SYSTEMS = {
-        new Sys("nes", "Nintendo NES", "Nintendo - Nintendo Entertainment System", 0xFFB5352F, "nes,fds,unf,unif", "", "nes,famicom", "fceumm,nestopia", "retroarch"),
-        new Sys("snes", "Super Nintendo", "Nintendo - Super Nintendo Entertainment System", 0xFF6B4FA0, "sfc,smc,fig,swc", "", "snes,superfamicom,supernintendo", "snes9x,bsnes", "retroarch"),
-        new Sys("gb", "Game Boy", "Nintendo - Game Boy", 0xFF5C7A3A, "gb", "", "gb,gameboy", "gambatte,mgba", "retroarch"),
-        new Sys("gbc", "Game Boy Color", "Nintendo - Game Boy Color", 0xFF2E8B8B, "gbc", "", "gbc,gameboycolor", "gambatte,mgba", "retroarch"),
-        new Sys("gba", "Game Boy Advance", "Nintendo - Game Boy Advance", 0xFF3B5BA8, "gba", "", "gba,gameboyadvance", "mgba,gpsp", "retroarch"),
+        new Sys("nes", "Nintendo NES", "Nintendo - Nintendo Entertainment System", 0xFFB5352F, "nes,fds,unf,unif", "", "nes,famicom", "fceumm,nestopia", "emucore,retroarch"),
+        new Sys("snes", "Super Nintendo", "Nintendo - Super Nintendo Entertainment System", 0xFF6B4FA0, "sfc,smc,fig,swc", "", "snes,superfamicom,supernintendo", "snes9x,bsnes", "emucore,retroarch"),
+        new Sys("gb", "Game Boy", "Nintendo - Game Boy", 0xFF5C7A3A, "gb", "", "gb,gameboy", "gambatte,mgba", "emucore,retroarch"),
+        new Sys("gbc", "Game Boy Color", "Nintendo - Game Boy Color", 0xFF2E8B8B, "gbc", "", "gbc,gameboycolor", "gambatte,mgba", "emucore,retroarch"),
+        new Sys("gba", "Game Boy Advance", "Nintendo - Game Boy Advance", 0xFF3B5BA8, "gba", "", "gba,gameboyadvance", "mgba,gpsp", "emucore,retroarch"),
         new Sys("n64", "Nintendo 64", "Nintendo - Nintendo 64", 0xFF2F7D5B, "n64,z64,v64", "", "n64,nintendo64", "mupen64plus_next_gles3", "retroarch,mupen64fz"),
         new Sys("nds", "Nintendo DS", "Nintendo - Nintendo DS", 0xFF4A6FA5, "nds", "", "nds,nintendods", "melonds,desmume", "melonds,drastic,retroarch"),
         new Sys("gc", "GameCube", "Nintendo - GameCube", 0xFF5B4B9A, "gcm,gcz,rvz", "iso,ciso", "gc,gamecube", "", "dolphin"),
         new Sys("wii", "Wii", "Nintendo - Wii", 0xFF3A8FB7, "wbfs,wad", "iso,rvz", "wii", "", "dolphin"),
-        new Sys("md", "Mega Drive / Genesis", "Sega - Mega Drive - Genesis", 0xFF222B45, "md,gen,smd", "bin", "megadrive,genesis,md", "genesis_plus_gx,picodrive", "retroarch"),
-        new Sys("sms", "Master System", "Sega - Master System - Mark III", 0xFF8A2D2D, "sms", "", "mastersystem,sms", "genesis_plus_gx,picodrive", "retroarch"),
-        new Sys("gg", "Game Gear", "Sega - Game Gear", 0xFF3D3D8A, "gg", "", "gamegear,gg", "genesis_plus_gx", "retroarch"),
+        new Sys("md", "Mega Drive / Genesis", "Sega - Mega Drive - Genesis", 0xFF222B45, "md,gen,smd", "bin", "megadrive,genesis,md", "genesis_plus_gx,picodrive", "emucore,retroarch"),
+        new Sys("sms", "Master System", "Sega - Master System - Mark III", 0xFF8A2D2D, "sms", "", "mastersystem,sms", "genesis_plus_gx,picodrive", "emucore,retroarch"),
+        new Sys("gg", "Game Gear", "Sega - Game Gear", 0xFF3D3D8A, "gg", "", "gamegear,gg", "genesis_plus_gx", "emucore,retroarch"),
         new Sys("saturn", "Saturn", "Sega - Saturn", 0xFF4F5D75, "", "cue,chd,iso", "saturn", "yabasanshiro", "yaba,retroarch"),
         new Sys("dc", "Dreamcast", "Sega - Dreamcast", 0xFFC46A1A, "gdi,cdi", "chd,cue", "dreamcast,dc", "flycast", "flycast,redream,retroarch"),
         new Sys("psx", "PlayStation", "Sony - PlayStation", 0xFF566573, "pbp", "cue,chd,iso,bin,img,ccd,mdf", "psx,ps1,playstation,psone", "pcsx_rearmed,mednafen_psx_hw", "duckstation,retroarch"),
@@ -60,6 +60,8 @@ final class Games {
     };
 
     static final Emu[] EMUS = {
+        // Complemento de Dockly (fork de RetroArch sin menús, núcleos incluidos); mismos extras de intent que RetroArch.
+        new Emu("emucore", "Dockly EmuCore", "com.dockly.emucore", RETRO, null, null, null, false),
         new Emu("retroarch", "RetroArch", "com.retroarch,com.retroarch.aarch64,com.retroarch.ra32", RETRO, null, null, null, false),
         new Emu("dolphin", "Dolphin", "org.dolphinemu.dolphinemu", OTHER, "org.dolphinemu.dolphinemu.ui.main.MainActivity", "android.intent.action.VIEW", "AutoStartFile", false),
         new Emu("ppsspp", "PPSSPP", "org.ppsspp.ppsspp,org.ppsspp.ppssppgold", OTHER, "org.ppsspp.ppsspp.PpssppActivity", "android.intent.action.VIEW", null, false),

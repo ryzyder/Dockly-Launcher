@@ -723,6 +723,22 @@ public class GamesActivity extends Activity {
         return null;
     }
 
+    /** Núcleos que ofrece un emulador para un sistema. EmuCore trae solo los de su meta-data dockly.emucore.cores; sin ella se asumen todos. */
+    String[] coresFor(Games.Sys s, Games.Emu e) {
+        if (!e.id.equals("emucore")) return s.cores;
+        String pkg = installedPkg(e);
+        if (pkg == null) return new String[0];
+        try {
+            android.os.Bundle md = getPackageManager().getApplicationInfo(pkg, PackageManager.GET_META_DATA).metaData;
+            String v = md == null ? null : md.getString("dockly.emucore.cores");
+            if (v == null) return s.cores;
+            String[] have = Games.split(v);
+            List<String> out = new ArrayList<>();
+            for (String c : s.cores) if (Games.has(have, c)) out.add(c);
+            return out.toArray(new String[0]);
+        } catch (PackageManager.NameNotFoundException ex) { return new String[0]; }
+    }
+
     void emulatorsInfo() {
         StringBuilder sb = new StringBuilder();
         for (Games.Emu e : Games.EMUS) sb.append(installedPkg(e) != null ? "✓ " : "✗ ").append(e.label).append(installedPkg(e) != null ? "" : "  (no instalado)").append("\n");
@@ -742,7 +758,10 @@ public class GamesActivity extends Activity {
         }
         for (String id : s.emus) {
             Games.Emu e = Games.emu(id);
-            if (e != null && installedPkg(e) != null) return new String[]{id, e.kind == Games.RETRO && s.cores.length > 0 ? s.cores[0] : ""};
+            if (e == null || installedPkg(e) == null) continue;
+            String[] cs = coresFor(s, e);
+            if (e.id.equals("emucore") && cs.length == 0) continue;     // EmuCore instalado pero sin núcleo para este sistema
+            return new String[]{id, e.kind == Games.RETRO && cs.length > 0 ? cs[0] : ""};
         }
         return null;
     }
@@ -752,7 +771,7 @@ public class GamesActivity extends Activity {
         for (String id : s.emus) {
             Games.Emu e = Games.emu(id);
             if (e == null || installedPkg(e) == null) continue;
-            if (e.kind == Games.RETRO) { for (String core : s.cores) { names.add(e.label + " · núcleo " + core); vals.add(new String[]{id, core}); } }
+            if (e.kind == Games.RETRO) { for (String core : coresFor(s, e)) { names.add(e.label + " · núcleo " + core); vals.add(new String[]{id, core}); } }
             else { names.add(e.label); vals.add(new String[]{id, ""}); }
         }
         if (names.isEmpty()) { noEmulator(s); return; }
@@ -782,7 +801,10 @@ public class GamesActivity extends Activity {
                 i = new Intent(Intent.ACTION_MAIN);
                 i.setComponent(new ComponentName(pkg, "com.retroarch.browser.retroactivity.RetroActivityFuture"));
                 i.putExtra("ROM", g.path);
-                i.putExtra("LIBRETRO", "/data/data/" + pkg + "/cores/" + pc[1] + "_libretro_android.so");
+                // EmuCore trae sus núcleos como librerías nativas (lib<núcleo>_libretro_android.so); RetroArch los usa desde su carpeta cores/.
+                i.putExtra("LIBRETRO", e.id.equals("emucore")
+                        ? getPackageManager().getApplicationInfo(pkg, 0).nativeLibraryDir + "/lib" + pc[1] + "_libretro_android.so"
+                        : "/data/data/" + pkg + "/cores/" + pc[1] + "_libretro_android.so");
                 i.putExtra("CONFIGFILE", "/storage/emulated/0/Android/data/" + pkg + "/files/retroarch.cfg");
                 i.putExtra("QUITFOCUS", "");
             } else {
