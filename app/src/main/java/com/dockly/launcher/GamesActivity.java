@@ -20,6 +20,7 @@ import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.util.LruCache;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.widget.EditText;
@@ -62,6 +63,7 @@ public class GamesActivity extends Activity {
 
     SharedPreferences prefs; float d;
     final Handler h = new Handler(Looper.getMainLooper());
+    int gridCols = 3;
     FrameLayout root; TextView status; LinearLayout sysCol, grid; ScrollView gridScroll;
     List<Games.Game> games = new ArrayList<>();
     String cur = "all"; int shown = 48;
@@ -222,7 +224,64 @@ public class GamesActivity extends Activity {
             else v.setBackground(id.equals(cur) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
         });
         tv.setOnClickListener(v -> { if (grid.getChildCount() > 0) grid.getChildAt(0).requestFocus(); });
+        tv.setOnKeyListener(this::navSys);
         sysCol.addView(tv, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    // ---------- navegación con el mando ----------
+    boolean navSys(View v, int code, KeyEvent ev) {
+        if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+        int n = sysCol.getChildCount(), i = sysCol.indexOfChild(v);
+        if (code == KeyEvent.KEYCODE_DPAD_DOWN) { sysCol.getChildAt((i + 1) % n).requestFocus(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_UP) { sysCol.getChildAt((i - 1 + n) % n).requestFocus(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT) return true;
+        if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (grid.getChildCount() > 0) { View f = grid.getChildAt(0); if (f instanceof LinearLayout && ((LinearLayout) f).getChildCount() > 0) f = ((LinearLayout) f).getChildAt(0); f.requestFocus(); }
+            return true;
+        }
+        return false;
+    }
+
+    boolean navCard(View v, int code, KeyEvent ev) {
+        if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+        List<View> cards = new ArrayList<>();
+        View more = null;
+        for (int r = 0; r < grid.getChildCount(); r++) {
+            View c = grid.getChildAt(r);
+            if (c instanceof LinearLayout) { LinearLayout row = (LinearLayout) c; for (int k = 0; k < row.getChildCount(); k++) cards.add(row.getChildAt(k)); }
+            else if (c.isFocusable()) more = c;
+        }
+        int n = cards.size(), cols = Math.max(1, gridCols);
+        if (n == 0) return false;
+        if (v == more) {
+            if (code == KeyEvent.KEYCODE_DPAD_UP) { cards.get(n - 1).requestFocus(); return true; }
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) { cards.get(0).requestFocus(); return true; }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT) { focusSys(); return true; }
+            return code == KeyEvent.KEYCODE_DPAD_RIGHT;
+        }
+        int i = cards.indexOf(v);
+        if (i < 0) return false;
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT) { if (i % cols == 0) focusSys(); else cards.get(i - 1).requestFocus(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { if (i % cols != cols - 1 && i + 1 < n) cards.get(i + 1).requestFocus(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (i + cols < n) cards.get(i + cols).requestFocus();
+            else if (i / cols < (n - 1) / cols) cards.get(n - 1).requestFocus();     // última fila más corta
+            else if (more != null) more.requestFocus();
+            else cards.get(i % cols).requestFocus();
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_UP) {
+            if (i - cols >= 0) cards.get(i - cols).requestFocus();
+            else if (more != null) more.requestFocus();
+            else cards.get(Math.min(n - 1, ((n - 1) / cols) * cols + i % cols)).requestFocus();
+            return true;
+        }
+        return false;
+    }
+
+    void focusSys() {
+        for (int i = 0; i < sysCol.getChildCount(); i++) if (cur.equals(sysCol.getChildAt(i).getTag())) { sysCol.getChildAt(i).requestFocus(); return; }
+        if (sysCol.getChildCount() > 0) sysCol.getChildAt(0).requestFocus();
     }
 
     void select(String id) {
@@ -257,6 +316,7 @@ public class GamesActivity extends Activity {
         int cardW = dp(150), gap = dp(12);
         int avail = width - dp(48) * 2 - dp(250) - dp(18) - dp(28);
         int cols = Math.max(2, avail / (cardW + gap));
+        gridCols = cols;
         int end = Math.min(l.size(), shown);
         LinearLayout row = null;
         for (int i = 0; i < end; i++) {
@@ -278,6 +338,7 @@ public class GamesActivity extends Activity {
             TextView more = pill("Mostrar más (" + rest + ")", () -> { shown += 48; fillGrid(); });
             LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, -2);
             mp.setMargins(0, dp(8), 0, 0);
+            more.setOnKeyListener(this::navCard);
             grid.addView(more, mp);
         }
         status.setText(l.size() + " juegos" + ("all".equals(cur) || Games.sys(cur) == null ? "" : " · " + Games.sys(cur).name));
@@ -296,7 +357,7 @@ public class GamesActivity extends Activity {
         });
         c.setClipToOutline(true);
         final ImageView iv = new ImageView(this);
-        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);   // ajusta sin recortar y centra; el fondo de color rellena el resto
         iv.setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(14)); }
         });
@@ -318,6 +379,7 @@ public class GamesActivity extends Activity {
             ntp.setMargins(dp(8), dp(8), 0, 0);
             c.addView(nt, ntp);
         }
+        c.setOnKeyListener(this::navCard);
         c.setForeground(glass(dp(14), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
         c.setOnFocusChangeListener((v, f) -> {
             ((FrameLayout) v).setForeground(f ? glass(dp(14), dp(2.5f), 0x00FFFFFF, 0x00FFFFFF, true) : glass(dp(14), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
