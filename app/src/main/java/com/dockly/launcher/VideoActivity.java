@@ -85,6 +85,7 @@ public class VideoActivity extends Activity {
     String cur = "all"; int shown = 80; volatile int sheetRows = -1;
     volatile boolean destroyed;
     volatile int valGen; String baseStatus = "";
+    Bar valBar; TextView cancelPill; volatile Set<String> currentDead = new HashSet<>();
     static final Map<String, long[]> probed = new java.util.concurrent.ConcurrentHashMap<>();      // url -> {hora, 1 viva / 0 caída}
     boolean playing;
     final Runnable hideOverlay = () -> { if (overlay != null) overlay.setVisibility(View.GONE); if (controls != null) controls.setVisibility(View.GONE); };
@@ -137,6 +138,11 @@ public class VideoActivity extends Activity {
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         sp.setMargins(dp(56), dp(62), 0, 0);
         root.addView(status, sp);
+        valBar = new Bar(this);
+        valBar.setVisibility(View.GONE);
+        FrameLayout.LayoutParams vbp = new FrameLayout.LayoutParams(dp(460), dp(6), Gravity.TOP | Gravity.START);
+        vbp.setMargins(dp(56), dp(86), 0, 0);
+        root.addView(valBar, vbp);
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -149,6 +155,11 @@ public class VideoActivity extends Activity {
         bar.addView(pill("Actualizar", this::reload));
         bar.addView(space());
         bar.addView(pill("Validar", () -> validate(true)));
+        cancelPill = pill("Cancelar", this::cancelValidation);
+        cancelPill.setVisibility(View.GONE);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+        clp.setMargins(dp(10), 0, 0, 0);
+        bar.addView(cancelPill, clp);
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         bp.setMargins(0, dp(14), dp(44), 0);
         root.addView(bar, bp);
@@ -305,7 +316,8 @@ public class VideoActivity extends Activity {
     static synchronized void loadProbes(java.io.File dir) {
         if (probeLoaded) return;
         probeLoaded = true;
-        probeFile = new java.io.File(dir, "video_probe.txt");
+        new java.io.File(dir, "video_probe.txt").delete();               // caché de la comprobación anterior (menos estricta)
+        probeFile = new java.io.File(dir, "video_probe2.txt");
         try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(probeFile), "UTF-8"))) {
             String line;
             while ((line = br.readLine()) != null) {
@@ -338,21 +350,76 @@ public class VideoActivity extends Activity {
         return (int) c[1];
     }
 
-    /** ¿Responde el enlace? Pide solo los primeros bytes. */
+    static final String UA = "Mozilla/5.0 (Linux; Android 10; TV) Dockly";
+
+    static class Resp { int code; String type = ""; String finalUrl; byte[] data = new byte[0]; }
+
+    /** Pide los primeros bytes. Sigue las redirecciones a mano (también http<->https) para no dar por bueno un 3xx. */
+    static Resp fetchHead(String url, int max, boolean range) throws IOException {
+        String u = url;
+        for (int hop = 0; hop < 5; hop++) {
+            HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+            c.setConnectTimeout(4000); c.setReadTimeout(5000); c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("User-Agent", UA);
+            if (range) c.setRequestProperty("Range", "bytes=0-" + (max - 1));
+            int code = c.getResponseCode();
+            if (code >= 300 && code < 400) {
+                String loc = c.getHeaderField("Location");
+                c.disconnect();
+                if (loc == null) throw new IOException("redirección sin destino");
+                u = new URL(new URL(u), loc).toString();
+                continue;
+            }
+            Resp r = new Resp();
+            r.code = code; r.finalUrl = u;
+            String ct = c.getContentType();
+            r.type = ct == null ? "" : ct.toLowerCase(Locale.ROOT);
+            if (code == 200 || code == 206) {
+                try (InputStream in = c.getInputStream()) {
+                    ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                    byte[] buf = new byte[4096]; int n;
+                    while (bo.size() < max && (n = in.read(buf, 0, Math.min(buf.length, max - bo.size()))) > 0) bo.write(buf, 0, n);
+                    r.data = bo.toByteArray();
+                }
+            }
+            c.disconnect();
+            return r;
+        }
+        throw new IOException("demasiadas redirecciones");
+    }
+
+    /** Comprobación real: lista (y su primer tramo de video) o los primeros bytes del flujo; descarta páginas de error. */
+    static boolean probe(String url, int depth) {
+        try {
+            boolean maybeList = url.toLowerCase(Locale.ROOT).contains(".m3u");
+            Resp r = fetchHead(url, 65536, !maybeList);
+            if (r.code != 200 && r.code != 206) return false;                 // 403/451 (bloqueo por país), 404, etc.
+            if (r.type.contains("text/html") || r.data.length == 0) return false;
+            String head = new String(r.data, "UTF-8").replace(String.valueOf((char) 0xFEFF), "").trim();
+            if (head.startsWith("#EXTM3U") || head.contains("#EXT-X-")) {
+                String first = null;
+                for (String ln : head.split(String.valueOf((char) 10))) {
+                    String t = ln.trim();
+                    if (!t.isEmpty() && !t.startsWith("#")) { first = t; break; }
+                }
+                if (first == null) return false;                              // lista vacía
+                String child = new URL(new URL(r.finalUrl), first).toString();
+                if (depth >= 2) return true;
+                if (head.contains("#EXT-X-STREAM-INF")) return probe(child, depth + 1);      // lista maestra: mira la primera calidad
+                Resp seg = fetchHead(child, 2048, true);                       // lista de tramos: mira que el primero exista
+                if (seg.code != 200 && seg.code != 206) return false;
+                return !seg.type.contains("text/html") && seg.data.length > 0 && seg.data[0] != '<';
+            }
+            if (head.startsWith("<") || head.startsWith("{")) return false;    // página o JSON de error
+            return r.data.length >= 100 || r.type.startsWith("video/") || r.type.startsWith("audio/");
+        } catch (Exception e) { return false; }
+    }
+
+    /** ¿Responde el enlace? Usa la caché guardada si es reciente. */
     static boolean isAlive(String url) {
         int st = cachedState(url);
         if (st >= 0) return st == 1;
-        boolean ok = false;
-        try {
-            HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
-            con.setConnectTimeout(5000); con.setReadTimeout(5000); con.setInstanceFollowRedirects(true);
-            con.setRequestProperty("Range", "bytes=0-1023");
-            con.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; TV) Dockly");
-            int code = con.getResponseCode();
-            ok = code >= 200 && code < 400;
-            if (ok) { try (InputStream in = con.getInputStream()) { in.read(new byte[512]); } catch (Exception ignored) { } }
-            con.disconnect();
-        } catch (Exception e) { ok = false; }
+        boolean ok = probe(url, 0);
         probed.put(url, new long[]{System.currentTimeMillis(), ok ? 1 : 0});
         return ok;
     }
@@ -366,6 +433,31 @@ public class VideoActivity extends Activity {
         for (Item it : items) groups.add(it.group);
         if (!"all".equals(cur) && !"fav".equals(cur) && !"hid".equals(cur) && !groups.contains(cur)) cur = "all";
         refreshGroups(); select(cur);
+    }
+
+    void showProgress(boolean on) {
+        valBar.setVisibility(on ? View.VISIBLE : View.GONE);
+        cancelPill.setVisibility(on ? View.VISIBLE : View.GONE);
+    }
+
+    void progress(int n, int total, int already, int deadN, long t0) {
+        float frac = total == 0 ? 1f : n / (float) total;
+        long el = System.currentTimeMillis() - t0;
+        int did = Math.max(1, n - already);
+        long left = el * (total - n) / did / 1000;
+        String eta = n <= already ? "calculando…" : (left >= 90 ? "~" + (left / 60) + " min" : left + " s");
+        status.setText("Validando " + n + " de " + total + " (" + Math.round(frac * 100) + " %) · " + deadN + " caídos · quedan " + eta);
+        valBar.played = frac; valBar.buffered = frac; valBar.invalidate();
+    }
+
+    /** Detiene la validación: se conserva y se aplica lo ya comprobado. */
+    void cancelValidation() {
+        valGen++;
+        saveProbes();
+        showProgress(false);
+        int before = items.size();
+        removeDead(new HashSet<>(currentDead));
+        status.setText(baseStatus + " · Validación cancelada: " + (before - items.size()) + " caídos quitados (lo comprobado se guardó)");
     }
 
     /** Quita los enlaces que no responden. Lo ya comprobado en las últimas 24 h se aplica al instante; force = volver a comprobar todo. */
@@ -386,20 +478,23 @@ public class VideoActivity extends Activity {
             if (st < 0) todo.add(u); else { known++; if (st == 0) dead.add(u); }
         }
         final int total = urls.size(), already = known, before = items.size();
+        currentDead = dead;
         removeDead(new HashSet<>(dead));                              // lo ya sabido se quita al momento
         if (todo.isEmpty()) {
             status.setText(base + " · " + (before - items.size()) + " caídos quitados (resultado guardado, sin comprobar de nuevo)");
             return;
         }
-        status.setText(base + " · Validando " + already + "/" + total);
+        final long t0 = System.currentTimeMillis();
+        showProgress(true);
+        progress(already, total, already, dead.size(), t0);
         new Thread(() -> {
-            java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(12);
+            java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(24);
             final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger(already);
             for (final String u : todo) ex.execute(() -> {
                 if (gen != valGen || destroyed) return;
                 if (!isAlive(u)) dead.add(u);
                 final int n = done.incrementAndGet();
-                if (n % 10 == 0) h.post(() -> { if (gen == valGen) status.setText(base + " · Validando " + n + "/" + total); });
+                if (n % 5 == 0) h.post(() -> { if (gen == valGen) progress(n, total, already, dead.size(), t0); });
                 if (n % 100 == 0) saveProbes();
             });
             ex.shutdown();
@@ -408,6 +503,7 @@ public class VideoActivity extends Activity {
             if (gen != valGen || destroyed) return;
             h.post(() -> {
                 if (gen != valGen || destroyed) return;
+                showProgress(false);
                 removeDead(new HashSet<>(dead));
                 status.setText(base + " · " + (before - items.size()) + " caídos quitados de " + total + " (" + already + " ya estaban comprobados)");
             });
@@ -497,6 +593,7 @@ public class VideoActivity extends Activity {
 
     void reload() {
         valGen++;
+        showProgress(false);
         status.setText(tv ? "Cargando canales…" : "Cargando videos…");
         final List<String[]> ls = savedLists();
         final String sheet = sheetUrl();
