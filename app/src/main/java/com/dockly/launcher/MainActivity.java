@@ -1120,11 +1120,32 @@ public class MainActivity extends Activity {
                 else v.setBackground(ci == pcSel ? new Glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
             });
             tv.setOnClickListener(v -> { if (panelItems.getChildCount() > 0) panelItems.getChildAt(0).requestFocus(); });
+            tv.setOnKeyListener((v, code, ev) -> navPanel(panelCats, v, code, ev, true));
             panelCats.addView(tv, new LinearLayout.LayoutParams(-1, -2));
         }
         fillItems();
         if (rowIdx >= 0 && rowIdx < panelItems.getChildCount()) panelItems.getChildAt(rowIdx).requestFocus();
         else if (rowIdx < 0 && pcSel < panelCats.getChildCount()) panelCats.getChildAt(pcSel).requestFocus();
+    }
+
+    /** Menú de opciones: dos columnas independientes, cada una da la vuelta; izquierda/derecha cambian de columna. */
+    boolean navPanel(LinearLayout col, View v, int code, android.view.KeyEvent ev, boolean cats) {
+        if (ev.getAction() != android.view.KeyEvent.ACTION_DOWN || fullPreview) return false;
+        int n = col.getChildCount(), i = col.indexOfChild(v);
+        if (n == 0 || i < 0) return false;
+        if (code == android.view.KeyEvent.KEYCODE_DPAD_DOWN) { col.getChildAt((i + 1) % n).requestFocus(); return true; }
+        if (code == android.view.KeyEvent.KEYCODE_DPAD_UP) { col.getChildAt((i - 1 + n) % n).requestFocus(); return true; }
+        if (cats) {
+            if (code == android.view.KeyEvent.KEYCODE_DPAD_LEFT) return true;
+            if (code == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) { if (panelItems.getChildCount() > 0) panelItems.getChildAt(0).requestFocus(); return true; }
+        } else {
+            if (code == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+            if (code == android.view.KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (pcSel >= 0 && pcSel < panelCats.getChildCount()) panelCats.getChildAt(pcSel).requestFocus();
+                return true;
+            }
+        }
+        return false;
     }
 
     void styleCats() {
@@ -1170,6 +1191,7 @@ public class MainActivity extends Activity {
                 r.act.run();
                 if (!r.closes) refreshPanel(idx);
             });
+            row.setOnKeyListener((v, code, ev) -> navPanel(panelItems, v, code, ev, false));
             if (r.onFocus != null) row.setOnLongClickListener(v -> { enterFullPreview(); return true; });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.setMargins(0, dp(2), 0, dp(2));
