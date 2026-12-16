@@ -197,6 +197,19 @@ public class VideoActivity extends Activity {
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         cp.setMargins(dp(40), 0, dp(40), dp(32));
         playerLayer.addView(controls, cp);
+        panelBox = new FrameLayout(this);
+        panelBox.setVisibility(View.GONE);
+        panelBox.setBackground(glass(dp(26), dp(1.2f), 0xCC0B1220, 0xCC0B1220, false));
+        panelScroll = new ScrollView(this);
+        panelScroll.setVerticalScrollBarEnabled(false);
+        panelCol = new LinearLayout(this);
+        panelCol.setOrientation(LinearLayout.VERTICAL);
+        panelCol.setPadding(dp(10), dp(12), dp(10), dp(12));
+        panelScroll.addView(panelCol, new ScrollView.LayoutParams(-1, -2));
+        panelBox.addView(panelScroll, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams pbp = new FrameLayout.LayoutParams(dp(460), -1, Gravity.END);
+        pbp.setMargins(0, dp(24), dp(24), dp(24));
+        playerLayer.addView(panelBox, pbp);
         root.addView(playerLayer, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
@@ -276,6 +289,18 @@ public class VideoActivity extends Activity {
             while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); if (bo.size() > cap) throw new IOException("lista demasiado grande"); }
         }
         return bo.toString("UTF-8");
+    }
+
+    /** Para comparar enlaces: sin esquema, sin «www.», sin fragmento ni barra final, y con el dominio en minúsculas. */
+    static String normUrl(String u) {
+        String t = u == null ? "" : u.trim();
+        int hash = t.indexOf('#'); if (hash > 0) t = t.substring(0, hash);
+        if (t.startsWith("https://")) t = t.substring(8); else if (t.startsWith("http://")) t = t.substring(7);
+        if (t.startsWith("www.")) t = t.substring(4);
+        int slash = t.indexOf('/');
+        String host = slash < 0 ? t : t.substring(0, slash), rest = slash < 0 ? "" : t.substring(slash);
+        while (rest.endsWith("/")) rest = rest.substring(0, rest.length() - 1);
+        return host.toLowerCase(Locale.ROOT) + rest;
     }
 
     /** Extensiones de archivos de video/audio: no se descargan para ver si son listas. */
@@ -387,13 +412,21 @@ public class VideoActivity extends Activity {
                 if (sheetRows >= 0) errs.append("Hoja ").append(tab).append(": ").append(sheetRows).append(" filas  ");
                 else if (errs.indexOf("Hoja " + tab) < 0) errs.append("Hoja ").append(tab).append(": pestaña no encontrada  ");
             }
+            final int before = res.size();
+            if (prefs.getBoolean("dedupe", true)) {                // filtro global: un mismo enlace solo una vez
+                Set<String> seen = new HashSet<>();
+                List<Item> uniq = new ArrayList<>();
+                for (Item it : res) if (seen.add(normUrl(it.url))) uniq.add(it);
+                res.clear(); res.addAll(uniq);
+            }
+            final int removed = before - res.size();
             h.post(() -> {
                 if (destroyed) return;
                 items.clear(); items.addAll(res);
                 cur = "all";
                 refreshGroups();
                 select("all");
-                status.setText(items.isEmpty() ? (errs.length() > 0 ? "Sin elementos · " + errs : (tv ? "Sin listas todavía" : "Sin videos todavía")) : items.size() + (tv ? " canales · " : " videos · ") + errs);
+                status.setText(items.isEmpty() ? (errs.length() > 0 ? "Sin elementos · " + errs : (tv ? "Sin listas todavía" : "Sin videos todavía")) : items.size() + (tv ? " canales · " : " videos · ") + (removed > 0 ? removed + " repetidos quitados · " : "") + errs);
             });
         }).start();
     }
@@ -616,46 +649,91 @@ public class VideoActivity extends Activity {
     }
 
     void stopPlayback() {
+        closePanel();
         releasePlayer();
         playing = false;
         playerLayer.setVisibility(View.GONE);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
-    @android.annotation.SuppressLint("GestureBackNavigation")
-    @Override public boolean onKeyDown(int code, KeyEvent e) {
-        if (playing && player != null) {
-            if (tv && code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) { digit(code - KeyEvent.KEYCODE_0); return true; }
-            switch (code) {
-                case KeyEvent.KEYCODE_BACK: return super.onKeyDown(code, e);       // Atrás sale del reproductor
-                case KeyEvent.KEYCODE_CHANNEL_UP: case KeyEvent.KEYCODE_PAGE_UP: zap(1); return true;
-                case KeyEvent.KEYCODE_CHANNEL_DOWN: case KeyEvent.KEYCODE_PAGE_DOWN: zap(-1); return true;
-                case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-                    if (player.isPlaying()) { player.pause(); showOverlay("Pausa · " + title, true); } else { player.play(); showOverlay(title, false); }
-                    return true;
-                case KeyEvent.KEYCODE_MEDIA_PLAY: player.play(); showOverlay(title, false); return true;
-                case KeyEvent.KEYCODE_MEDIA_PAUSE: player.pause(); showOverlay("Pausa · " + title, true); return true;
-                case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
-                    if (player.isCurrentMediaItemSeekable() && !player.isCurrentMediaItemLive()) { player.seekTo(player.getCurrentPosition() + 10000); showOverlay("+10 s · " + title, false); }
-                    return true;
-                case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_MEDIA_REWIND:
-                    if (player.isCurrentMediaItemSeekable() && !player.isCurrentMediaItemLive()) { player.seekTo(Math.max(0, player.getCurrentPosition() - 10000)); showOverlay("-10 s · " + title, false); }
-                    return true;
-                case KeyEvent.KEYCODE_DPAD_UP:
-                    if (tv) { zap(1); return true; }
-                    if (player.isCurrentMediaItemSeekable() && !player.isCurrentMediaItemLive()) { player.seekTo(player.getCurrentPosition() + 60000); showOverlay("+1 min · " + title, false); }
-                    return true;
-                case KeyEvent.KEYCODE_DPAD_DOWN:
-                    if (tv) { zap(-1); return true; }
-                    if (player.isCurrentMediaItemSeekable() && !player.isCurrentMediaItemLive()) { player.seekTo(Math.max(0, player.getCurrentPosition() - 60000)); showOverlay("-1 min · " + title, false); }
-                    return true;
-                default: showOverlay(title, false); return true;
-            }
+    boolean panelOpen; FrameLayout panelBox; ScrollView panelScroll; LinearLayout panelCol;
+
+    /** Lista de canales encima del video (OK en TV): elegir uno lo reproduce. */
+    void openPanel() {
+        if (playList.isEmpty()) return;
+        panelCol.removeAllViews();
+        int from = Math.max(0, playIdx - 100), to = Math.min(playList.size(), playIdx + 300);
+        View focusMe = null;
+        for (int i = from; i < to; i++) {
+            final int idx = i; Item it = playList.get(i);
+            TextView row = text((i + 1) + "   " + (favs.contains(it.url) ? "★ " : "") + it.name, 17, Color.WHITE, true);
+            row.setSingleLine(true); row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.setPadding(dp(18), dp(11), dp(18), dp(11));
+            row.setFocusable(true); row.setClickable(true); row.setDefaultFocusHighlightEnabled(false);
+            row.setBackground(i == playIdx ? glass(dp(14), dp(1f), 0x33FFFFFF, 0x1AFFFFFF, false) : null);
+            final boolean cur2 = i == playIdx;
+            row.setOnFocusChangeListener((v, f) -> v.setBackground(f ? glass(dp(14), dp(2.5f), 0x40FFFFFF, 0x20FFFFFF, true) : (cur2 ? glass(dp(14), dp(1f), 0x33FFFFFF, 0x1AFFFFFF, false) : null)));
+            row.setOnClickListener(v -> { playIdx = idx; closePanel(); startItem(playList.get(idx)); });
+            panelCol.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            if (i == playIdx) focusMe = row;
         }
-        return super.onKeyDown(code, e);
+        panelBox.setVisibility(View.VISIBLE);
+        panelOpen = true;
+        final View fm = focusMe;
+        if (fm != null) { fm.requestFocus(); panelScroll.post(() -> panelScroll.scrollTo(0, Math.max(0, fm.getTop() - dp(160)))); }
     }
 
-    void handleBack() { if (playing) stopPlayback(); else finish(); }
+    void closePanel() { panelBox.setVisibility(View.GONE); panelOpen = false; }
+
+    /** Teclas durante la reproducción: se atienden antes que las vistas de la lista oculta. */
+    boolean handlePlayerKey(int code) {
+        if (tv && code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) { digit(code - KeyEvent.KEYCODE_0); return true; }
+        boolean seekable = player.isCurrentMediaItemSeekable() && !player.isCurrentMediaItemLive();
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                if (tv) { openPanel(); return true; }
+                if (player.isPlaying()) { player.pause(); showOverlay("Pausa · " + title, true); } else { player.play(); showOverlay(title, false); }
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                if (player.isPlaying()) { player.pause(); showOverlay("Pausa · " + title, true); } else { player.play(); showOverlay(title, false); }
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_PLAY: player.play(); showOverlay(title, false); return true;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: player.pause(); showOverlay("Pausa · " + title, true); return true;
+            case KeyEvent.KEYCODE_CHANNEL_UP: case KeyEvent.KEYCODE_PAGE_UP: zap(1); return true;
+            case KeyEvent.KEYCODE_CHANNEL_DOWN: case KeyEvent.KEYCODE_PAGE_DOWN: zap(-1); return true;
+            case KeyEvent.KEYCODE_DPAD_UP:
+                if (tv) { zap(1); return true; }
+                if (seekable) { player.seekTo(player.getCurrentPosition() + 60000); showOverlay("+1 min · " + title, false); }
+                return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                if (tv) { zap(-1); return true; }
+                if (seekable) { player.seekTo(Math.max(0, player.getCurrentPosition() - 60000)); showOverlay("-1 min · " + title, false); }
+                return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                if (seekable) { player.seekTo(player.getCurrentPosition() + 10000); showOverlay("+10 s · " + title, false); }
+                return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_MEDIA_REWIND:
+                if (seekable) { player.seekTo(Math.max(0, player.getCurrentPosition() - 10000)); showOverlay("-10 s · " + title, false); }
+                return true;
+            default: return false;               // volumen, inicio, etc.: los gestiona el sistema
+        }
+    }
+
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (playing && player != null && !panelOpen && e.getKeyCode() != KeyEvent.KEYCODE_BACK) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) { if (handlePlayerKey(e.getKeyCode())) return true; }
+            else if (e.getAction() == KeyEvent.ACTION_UP && isPlayerKey(e.getKeyCode())) return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    static boolean isPlayerKey(int c) {
+        return c == KeyEvent.KEYCODE_DPAD_CENTER || c == KeyEvent.KEYCODE_ENTER || c == KeyEvent.KEYCODE_DPAD_UP || c == KeyEvent.KEYCODE_DPAD_DOWN
+            || c == KeyEvent.KEYCODE_DPAD_LEFT || c == KeyEvent.KEYCODE_DPAD_RIGHT || (c >= KeyEvent.KEYCODE_0 && c <= KeyEvent.KEYCODE_9);
+    }
+
+    void handleBack() { if (panelOpen) closePanel(); else if (playing) stopPlayback(); else finish(); }
 
     @SuppressWarnings("deprecation") @android.annotation.SuppressLint("GestureBackNavigation")
     @Override public void onBackPressed() { handleBack(); }

@@ -1001,6 +1001,9 @@ public class MainActivity extends Activity {
         final boolean vt = prefs.getBoolean("videoTile", true);
         vd.add(new Row("Acceso en la pantalla de inicio", "Muestra el icono de Video junto a tus apps", () -> vt ? "ACTIVADO" : "desactivado",
             () -> { prefs.edit().putBoolean("videoTile", !vt).apply(); buildSystem(); }, false));
+        final boolean dd = prefs.getBoolean("dedupe", true);
+        vd.add(new Row("Quitar enlaces repetidos", "Filtro global en Video y TV: un mismo enlace solo aparece una vez", () -> dd ? "ACTIVADO" : "desactivado",
+            () -> prefs.edit().putBoolean("dedupe", !dd).apply(), false));
         addCat("Video", vd);
 
         List<Row> tvr = new ArrayList<>();
@@ -1008,6 +1011,8 @@ public class MainActivity extends Activity {
         final boolean tt = prefs.getBoolean("tvTile", true);
         tvr.add(new Row("Acceso en la pantalla de inicio", "Muestra el icono de TV junto a tus apps", () -> tt ? "ACTIVADO" : "desactivado",
             () -> { prefs.edit().putBoolean("tvTile", !tt).apply(); buildSystem(); }, false));
+        tvr.add(new Row("Quitar enlaces repetidos", "Filtro global: un mismo enlace solo aparece una vez", () -> dd ? "ACTIVADO" : "desactivado",
+            () -> prefs.edit().putBoolean("dedupe", !dd).apply(), false));
         addCat("TV", tvr);
 
         List<Row> net = new ArrayList<>();
