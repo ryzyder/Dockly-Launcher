@@ -58,7 +58,7 @@ final class Themes {
     static Drawable make(java.io.File filesDir, android.content.SharedPreferences prefs, Bitmap cached) {
         String id = prefs.getString("theme", "midnight");
         if ("ocean".equals(id)) id = "ocean_night";
-        if (isScene(id)) return new Scene(id, prefs.getBoolean("anim", true));
+        if (isScene(id)) return new Scene(id, prefs.getBoolean("anim", true), prefs.getInt("blur", 1));
         if (IMAGE.equals(id)) {
             Bitmap bm = cached;
             if (bm == null) {
@@ -119,8 +119,16 @@ final class Themes {
         Shader sunGlow, sunCore, moonGlow;
         final Runnable tick = new Runnable() { @Override public void run() { invalidateSelf(); } };
 
-        Scene(String id, boolean animate) {
+        // difuminado: se dibuja a 1/div de tamaño y se amplía (suaviza y abarata el dibujo)
+        final int div, dimTop, dimBot;
+        Bitmap off; Canvas offC; final Paint bp = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+        Scene(String id, boolean animate, int blur) {
             this.id = id; this.animate = animate;
+            int lv = Math.max(0, Math.min(2, blur));
+            div = lv == 0 ? 3 : lv == 1 ? 5 : 8;
+            dimTop = lv == 0 ? 0x30 : lv == 1 ? 0x40 : 0x55;
+            dimBot = lv == 0 ? 0x55 : lv == 1 ? 0x66 : 0x80;
             p.setFilterBitmap(true);
             sprite = makeSprite();
         }
@@ -173,7 +181,7 @@ final class Themes {
                     sky = new LinearGradient(0, 0, 0, h, new int[]{0xFF0E86AE, 0xFF18A9C4, 0xFF3FD0D4, 0xFF8EE6DC},
                         new float[]{0f, 0.35f, 0.7f, 1f}, Shader.TileMode.CLAMP);
             }
-            scrim = new LinearGradient(0, 0, 0, h, new int[]{0x30000000, 0x00000000, 0x55000000}, null, Shader.TileMode.CLAMP);
+            scrim = new LinearGradient(0, 0, 0, h, new int[]{dimTop << 24, 0x20000000, dimBot << 24}, null, Shader.TileMode.CLAMP);
             bokeh = new float[nb][6]; bokehCol = new int[nb]; tint = new android.graphics.PorterDuffColorFilter[nb];
             for (int i = 0; i < nb; i++) {
                 bokeh[i][0] = r.nextFloat();                         // x
@@ -243,12 +251,19 @@ final class Themes {
             }
         }
 
-        void drawScene(Canvas c) {
+        void drawScene(Canvas outC) {
             long st = android.os.SystemClock.uptimeMillis();
             Rect b = getBounds();
             if (b.isEmpty()) return;
             float w = b.width(), h = b.height();
             ensure(w, h);
+            int ow = Math.max(1, Math.round(w / div)), oh = Math.max(1, Math.round(h / div));
+            if (off == null || off.getWidth() != ow || off.getHeight() != oh) {
+                off = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888);
+                offC = new Canvas(off);
+            }
+            Canvas c = offC;
+            c.save(); c.scale(ow / w, oh / h);
             float t = animate ? (st - t0) / 1000f : 20f;
             float s = w / 1280f;
             p.setStyle(Paint.Style.FILL); p.setColorFilter(null); p.setAlpha(255);
@@ -318,7 +333,9 @@ final class Themes {
                     break;
                 }
             }
-            p.setShader(scrim); c.drawRect(b, p); p.setShader(null);
+            c.restore();
+            outC.drawBitmap(off, null, b, bp);                 // ampliar = difuminar
+            p.setShader(scrim); outC.drawRect(b, p); p.setShader(null);
 
             if (animate && running) {
                 float ms = android.os.SystemClock.uptimeMillis() - st;

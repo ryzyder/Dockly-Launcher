@@ -661,6 +661,9 @@ public class MainActivity extends Activity {
         final boolean an = prefs.getBoolean("anim", true);
         names.add("   Animaciones: " + (an ? "ACTIVADAS" : "estáticas (ahorra recursos)"));
         acts.add(() -> { prefs.edit().putBoolean("anim", !an).apply(); applyTheme(); themeMenu(); });
+        final int bl = prefs.getInt("blur", 1);
+        names.add("   Difuminado del fondo: " + (bl == 0 ? "bajo" : bl == 1 ? "medio" : "alto"));
+        acts.add(() -> { prefs.edit().putInt("blur", (bl + 1) % 3).apply(); applyTheme(); themeMenu(); });
         final boolean hasImg = new File(getFilesDir(), "wallpaper.jpg").exists();
         names.add((Themes.IMAGE.equals(cur) ? "✓ " : "   ") + "Imagen propia…");
         acts.add(() -> pickWallpaper());

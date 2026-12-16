@@ -11,7 +11,7 @@ android {
         targetSdk 36
         // Solo se edita appVersion (hasta 4 cifras: 1.2.1 o 1.2.1.1). versionCode se calcula solo
         // y siempre sube: mayor*1.000.000 + menor*10.000 + parche*100 + revisión.
-        def appVersion = '1.4.0'
+        def appVersion = '1.4.1'
         versionName appVersion
         def vp = appVersion.tokenize('.').collect { it as int }
         while (vp.size() < 4) vp << 0
