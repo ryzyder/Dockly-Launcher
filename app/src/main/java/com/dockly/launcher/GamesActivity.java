@@ -68,9 +68,9 @@ public class GamesActivity extends Activity {
     volatile boolean busy, stopArt, destroyed;
     final ExecutorService pool = Executors.newFixedThreadPool(2);
     static final LruCache<String, Bitmap> mem = new LruCache<>(60);
-    File lib;
+    File lib; TextView dlAll;
 
-    static class SheetItem { String name, sys, url, file, sha; }
+    static class SheetItem { String name, sys, url, file, sha; Games.Game g; }
     List<SheetItem> sheet = null; String sheetMsg = "";
 
     int dp(int v) { return Math.round(v * d); }
@@ -107,6 +107,7 @@ public class GamesActivity extends Activity {
         lib.mkdirs();
 
         root = new FrameLayout(this);
+        root.setClipChildren(false);
         root.setBackground(Themes.make(getFilesDir(), prefs, null));
 
         TextView title = text("Juegos", 26, Color.WHITE, true);
@@ -120,15 +121,21 @@ public class GamesActivity extends Activity {
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setClipChildren(false); bar.setClipToPadding(false);
+        bar.setPadding(dp(12), dp(10), dp(12), dp(10));
         bar.addView(pill("+ Carpeta", this::addFolder));
         bar.addView(space());
-        bar.addView(pill("Escanear", this::scanAll));
+        dlAll = pill("Descargar todo", this::downloadAll);
+        dlAll.setVisibility(View.GONE);
+        bar.addView(dlAll);
+        bar.addView(space());
+        bar.addView(pill("Escanear", () -> { if (!gamesUrl().isEmpty()) loadSheet(); scanAll(); }));
         bar.addView(space());
         bar.addView(pill("Carátulas", () -> startArt(true)));
         bar.addView(space());
         bar.addView(pill("Emuladores", this::emulatorsInfo));
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-        bp.setMargins(0, dp(24), dp(56), 0);
+        bp.setMargins(0, dp(14), dp(44), 0);
         root.addView(bar, bp);
 
         LinearLayout body = new LinearLayout(this);
@@ -161,9 +168,10 @@ public class GamesActivity extends Activity {
 
         setContentView(root);
         games = Games.load(getFilesDir());
-        cur = games.isEmpty() ? CLOUD : "all";
+        cur = "all";
         refreshSystems();
         select(cur);
+        if (!gamesUrl().isEmpty()) loadSheet();
         scanAll();                                   // recoge lo que haya en la carpeta de Dockly y en las carpetas añadidas
     }
 
@@ -174,11 +182,33 @@ public class GamesActivity extends Activity {
     // ---------- columna de sistemas ----------
     void refreshSystems() {
         sysCol.removeAllViews();
+        List<Games.Game> all = entries();
         Map<String, Integer> cnt = new HashMap<>();
-        for (Games.Game g : games) cnt.put(g.sys, cnt.containsKey(g.sys) ? cnt.get(g.sys) + 1 : 1);
-        addSysRow("all", "Todos (" + games.size() + ")");
+        for (Games.Game g : all) cnt.put(g.sys, cnt.containsKey(g.sys) ? cnt.get(g.sys) + 1 : 1);
+        addSysRow("all", "Todos (" + all.size() + ")");
         for (Games.Sys s : Games.SYSTEMS) if (cnt.containsKey(s.id)) addSysRow(s.id, s.name + " (" + cnt.get(s.id) + ")");
-        addSysRow(CLOUD, "Mi hoja (descargas)");
+        if (!"all".equals(cur) && !cnt.containsKey(cur)) cur = "all";
+        int pend = 0;
+        if (sheet != null) for (SheetItem it : sheet) if (!fileFor(it).exists()) pend++;
+        if (dlAll != null) { dlAll.setText("Descargar todo (" + pend + ")"); dlAll.setVisibility(pend > 0 ? View.VISIBLE : View.GONE); }
+    }
+
+    void refreshView() { refreshSystems(); select(cur); }
+
+    /** Juegos locales + los de la hoja que aún no están descargados. */
+    List<Games.Game> entries() {
+        List<Games.Game> l = new ArrayList<>(games);
+        if (sheet != null) {
+            Set<String> have = new HashSet<>();
+            for (Games.Game g : games) have.add(g.key());
+            for (SheetItem it : sheet) if (!fileFor(it).exists() && it.g != null && !have.contains(it.g.key())) l.add(it.g);
+        }
+        return l;
+    }
+
+    SheetItem remoteOf(Games.Game g) {
+        if (sheet != null) for (SheetItem it : sheet) if (it.g == g) return it;
+        return null;
     }
 
     void addSysRow(final String id, String label) {
@@ -201,13 +231,13 @@ public class GamesActivity extends Activity {
             View v = sysCol.getChildAt(i);
             if (!v.hasFocus()) v.setBackground(id.equals(v.getTag()) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
         }
-        if (CLOUD.equals(id)) fillCloud(); else fillGrid();
+        fillGrid();
     }
 
     // ---------- cuadrícula de juegos ----------
     List<Games.Game> filtered() {
         List<Games.Game> l = new ArrayList<>();
-        for (Games.Game g : games) if ("all".equals(cur) || g.sys.equals(cur)) l.add(g);
+        for (Games.Game g : entries()) if ("all".equals(cur) || g.sys.equals(cur)) l.add(g);
         Collections.sort(l, new Comparator<Games.Game>() {
             @Override public int compare(Games.Game a, Games.Game b2) { return a.name.compareToIgnoreCase(b2.name); }
         });
@@ -218,7 +248,7 @@ public class GamesActivity extends Activity {
         grid.removeAllViews();
         List<Games.Game> l = filtered();
         if (l.isEmpty()) {
-            TextView t = text("No hay juegos todavía.\n\n• «+ Carpeta»: elige la carpeta donde tienes tus copias.\n• «Mi hoja»: descarga tus copias a la carpeta de Dockly desde tu hoja de Google.\n• Después pulsa «Escanear».", 16, 0xCCFFFFFF, false);
+            TextView t = text("No hay juegos todavía.\n\n• «+ Carpeta»: elige la carpeta donde tienes tus copias.\n• Si tu hoja de la Biblioteca tiene una pestaña «Juegos», aparecerá aquí para descargar.\n• Después pulsa «Escanear».", 16, 0xCCFFFFFF, false);
             t.setPadding(dp(10), dp(10), dp(10), dp(10));
             grid.addView(t);
             return;
@@ -282,8 +312,21 @@ public class GamesActivity extends Activity {
             v.animate().scaleX(f ? 1.06f : 1f).scaleY(f ? 1.06f : 1f).setDuration(150).start();
             if (f) v.bringToFront();
         });
-        c.setOnClickListener(v -> launch(g));
-        c.setOnLongClickListener(v -> { gameMenu(g); return true; });
+        final SheetItem rem = remoteOf(g);
+        if (rem != null) {
+            c.setAlpha(0.62f);
+            TextView dl = text("↓ Descargar", 12, Color.WHITE, true);
+            dl.setPadding(dp(8), dp(4), dp(8), dp(4));
+            dl.setBackground(glass(dp(20), dp(1f), 0x66000000, 0x66000000, false));
+            FrameLayout.LayoutParams dp1 = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+            dp1.setMargins(0, dp(8), dp(8), 0);
+            c.addView(dl, dp1);
+            c.setOnClickListener(v -> download(rem, null));
+            c.setOnLongClickListener(v -> { download(rem, null); return true; });
+        } else {
+            c.setOnClickListener(v -> launch(g));
+            c.setOnLongClickListener(v -> { gameMenu(g); return true; });
+        }
         loadArt(g, iv, ph);
         return c;
     }
@@ -420,7 +463,7 @@ public class GamesActivity extends Activity {
             Games.save(getFilesDir(), games);
             final int fok = ok;
             busy = false;
-            h.post(() -> { if (!destroyed) { status.setText("Carátulas encontradas: " + fok); if (!CLOUD.equals(cur)) select(cur); } });
+            h.post(() -> { if (!destroyed) { status.setText("Carátulas encontradas: " + fok); select(cur); } });
         }).start();
     }
 
@@ -458,7 +501,7 @@ public class GamesActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (IdFile.result(this, prefs, req, res, data, () -> { sheet = null; sheetMsg = ""; if (CLOUD.equals(cur)) fillCloud(); })) return;
+        if (IdFile.result(this, prefs, req, res, data, () -> { sheet = null; sheetMsg = ""; loadSheet(); })) return;
         if (req == REQ_TREE && res == RESULT_OK && data != null && data.getData() != null) {
             Uri u = data.getData();
             try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) { }
@@ -477,7 +520,12 @@ public class GamesActivity extends Activity {
     }
 
     void addGame(List<Games.Game> out, String fileName, List<String> folders, String uri, String path) {
-        Games.Sys s = Games.classify(fileName, folders);
+        addGame(out, fileName, folders, uri, path, null);
+    }
+
+    void addGame(List<Games.Game> out, String fileName, List<String> folders, String uri, String path, Games.Sys forced) {
+        if (fileName.lastIndexOf('.') < 0) return;
+        Games.Sys s = forced != null ? forced : Games.classify(fileName, folders);
         if (s == null) return;
         String ext = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
         boolean tracks = ext.equals("bin") || ext.equals("img") || ext.equals("ccd") || ext.equals("mdf");
@@ -503,7 +551,8 @@ public class GamesActivity extends Activity {
                     File parent = f.getParentFile();
                     uri = GameProvider.uriFor(parent == null ? "" : parent.getName(), f.getName()).toString();
                 }
-                addGame(out, f.getName(), folders, uri, f.getAbsolutePath());
+                Games.Sys forced = managed && !folders.isEmpty() ? Games.sys(folders.get(0)) : null;   // carpeta de Dockly: la carpeta es el sistema
+                addGame(out, f.getName(), folders, uri, f.getAbsolutePath(), forced);
             }
         }
     }
@@ -557,8 +606,7 @@ public class GamesActivity extends Activity {
             busy = false;
             h.post(() -> {
                 if (destroyed) return;
-                String keep = CLOUD.equals(cur) || Games.sys(cur) != null ? cur : "all";
-                refreshSystems(); select(keep);
+                refreshView();
                 status.setText(games.size() + " juegos encontrados");
                 if (prefs.getBoolean("autoArt", true) && !games.isEmpty()) startArt(false);
             });
@@ -655,7 +703,7 @@ public class GamesActivity extends Activity {
         names.add("Buscar carátula de este juego");
         acts.add(() -> pool.execute(() -> {
             final boolean r = fetchArt(g); g.art = r ? 1 : 2; Games.save(getFilesDir(), games);
-            h.post(() -> { Toast.makeText(this, r ? "Carátula encontrada" : "No se encontró carátula", Toast.LENGTH_SHORT).show(); if (r && !CLOUD.equals(cur)) select(cur); });
+            h.post(() -> { Toast.makeText(this, r ? "Carátula encontrada" : "No se encontró carátula", Toast.LENGTH_SHORT).show(); if (r) select(cur); });
         }));
         final File f = g.path.isEmpty() ? null : new File(g.path);
         final boolean managed = f != null && f.getAbsolutePath().startsWith(lib.getAbsolutePath());
@@ -671,52 +719,7 @@ public class GamesActivity extends Activity {
             .setNegativeButton("Cancelar", null).show();
     }
 
-    // ---------- Mi hoja: descargar tus copias a la carpeta de Dockly ----------
-    void fillCloud() {
-        grid.removeAllViews();
-        grid.addView(text("Mi hoja de Google", 20, Color.WHITE, true));
-        TextView sub = text("Columnas: nombre, sistema, enlace, archivo (con extensión), sha256 (opcional). Tus copias se guardan en la carpeta de Dockly.", 13, 0xAAFFFFFF, false);
-        sub.setPadding(0, dp(4), 0, dp(10));
-        grid.addView(sub);
-        grid.addView(cloudRow("ID de la hoja", gamesUrl().isEmpty() ? "sin configurar" : (prefs.getString("gamesSheet", "").isEmpty() ? "la de Biblioteca" : "propia"), this::sheetIdDialog), rowLp());
-        grid.addView(cloudRow("Importar ID desde archivo (.idsx)", "", () -> IdFile.pick(this)), rowLp());
-        grid.addView(cloudRow("Actualizar lista", sheet == null ? "" : sheet.size() + " juegos", this::loadSheet), rowLp());
-        if (sheet != null && !sheet.isEmpty()) grid.addView(cloudRow("Descargar todo lo que falta", "", this::downloadAll), rowLp());
-        if (!sheetMsg.isEmpty()) { TextView m = text(sheetMsg, 14, 0xFFFFD27F, false); m.setPadding(dp(6), dp(8), 0, dp(8)); grid.addView(m); }
-        if (sheet != null) for (final SheetItem it : sheet) {
-            Games.Sys s = Games.sys(it.sys);
-            boolean have = fileFor(it).exists();
-            grid.addView(cloudRow(it.name, (s == null ? "?" : s.name) + (have ? " · ✓ descargado" : " · descargar"), () -> {
-                if (!fileFor(it).exists()) download(it, null); else Toast.makeText(this, "Ya está en la carpeta de Dockly", Toast.LENGTH_SHORT).show();
-            }), rowLp());
-        }
-        status.setText("Mi hoja");
-        if (sheet == null && sheetMsg.isEmpty() && !gamesUrl().isEmpty()) loadSheet();
-    }
-
-    LinearLayout.LayoutParams rowLp() { LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, -2); l.setMargins(0, dp(2), 0, dp(2)); return l; }
-
-    View cloudRow(String label, String value, final Runnable click) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(18), dp(12), dp(18), dp(12));
-        row.addView(text(label, 17, Color.WHITE, true), new LinearLayout.LayoutParams(0, -2, 1f));
-        if (!value.isEmpty()) row.addView(text(value, 14, value.contains("✓") ? 0xFF30D158 : 0xFFB8C4D9, true));
-        row.setFocusable(true); row.setClickable(true); row.setDefaultFocusHighlightEnabled(false);
-        row.setOnFocusChangeListener((v, f) -> v.setBackground(f ? glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null));
-        row.setOnClickListener(v -> click.run());
-        return row;
-    }
-
-    void sheetIdDialog() {
-        final EditText et = new EditText(this);
-        et.setSingleLine(true); et.setText(prefs.getString("gamesSheet", ""));
-        et.setHint("Vacío = usar la hoja de la Biblioteca");
-        new AlertDialog.Builder(this).setTitle("Hoja de Google con tus copias").setView(et)
-            .setPositiveButton("Guardar", (dlg, w) -> { prefs.edit().putString("gamesSheet", et.getText().toString().trim()).apply(); sheet = null; sheetMsg = ""; fillCloud(); })
-            .setNegativeButton("Cancelar", null).show();
-    }
-
+    // ---------- lista de la hoja (misma hoja que la Biblioteca, pestaña «Juegos») ----------
     File fileFor(SheetItem it) { return new File(new File(lib, it.sys), it.file); }
 
     /** Misma hoja que la Biblioteca (si no hay una propia): lee la pestaña llamada «Juegos». Con #gid= se respeta la pestaña indicada. */
@@ -732,7 +735,7 @@ public class GamesActivity extends Activity {
 
     void loadSheet() {
         final String url = gamesUrl();
-        if (url.isEmpty()) { sheetMsg = "Falta el ID de la hoja (el de la Biblioteca sirve)."; fillCloud(); return; }
+        if (url.isEmpty()) return;
         sheetMsg = "Cargando…";
         new Thread(() -> {
             try {
@@ -764,11 +767,14 @@ public class GamesActivity extends Activity {
                     it.sys = s.id;
                     if (it.file.isEmpty()) it.file = safeName(it.name) + guessExt(it.url, s);
                     it.file = safeName(it.file);
+                    Games.Game sg = new Games.Game();
+                    sg.sys = s.id; sg.name = it.name; sg.file = it.file; sg.uri = ""; sg.path = "";
+                    it.g = sg;
                     res.add(it);
                 }
-                h.post(() -> { sheet = res; sheetMsg = res.isEmpty() ? "La hoja no tiene filas válidas." : ""; if (CLOUD.equals(cur)) fillCloud(); });
+                h.post(() -> { if (destroyed) return; sheet = res; sheetMsg = ""; refreshView(); });
             } catch (final Exception e) {
-                h.post(() -> { sheet = null; sheetMsg = "No se pudo leer la hoja: " + e.getMessage(); if (CLOUD.equals(cur)) fillCloud(); });
+                h.post(() -> { if (destroyed) return; sheet = null; sheetMsg = "No se pudo leer la hoja: " + e.getMessage(); status.setText(sheetMsg); });
             }
         }).start();
     }
@@ -847,7 +853,7 @@ public class GamesActivity extends Activity {
                 if (ferr != null) { if (!cancel[0]) new AlertDialog.Builder(this).setTitle("No se pudo descargar").setMessage(ferr).setPositiveButton("Cerrar", null).show(); return; }
                 if (queue != null && queue.size() > 1) { List<SheetItem> rest = new ArrayList<>(queue.subList(1, queue.size())); download(rest.get(0), rest); }
                 else { Toast.makeText(this, "Descarga completada. Escaneando…", Toast.LENGTH_SHORT).show(); scanAll(); }
-                if (CLOUD.equals(cur)) fillCloud();
+                refreshView();
             });
         }).start();
     }

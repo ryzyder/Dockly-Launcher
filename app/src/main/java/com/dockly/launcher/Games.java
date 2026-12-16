@@ -94,7 +94,7 @@ final class Games {
             if (seg.isEmpty()) continue;
             Sys best = null; int bestScore = 0;                     // gana la palabra clave más específica (la más larga)
             for (Sys s : SYSTEMS) {
-                if (!has(s.exts, ext) && !has(s.amb, ext)) continue;
+                if (!has(s.exts, ext) && !has(s.amb, ext) && !ext.equals("zip") && !ext.equals("7z")) continue;
                 for (String k : s.keys) {
                     String nk = norm(k);
                     int score = seg.equals(nk) ? 1000 + nk.length() : (nk.length() >= 5 && seg.contains(nk)) ? nk.length() : 0;
