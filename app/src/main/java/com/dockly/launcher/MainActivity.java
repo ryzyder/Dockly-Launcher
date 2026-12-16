@@ -94,28 +94,6 @@ public class MainActivity extends Activity {
         @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
-    /** Fondo con degradado y destellos de color suaves para que el cristal tenga qué reflejar. */
-    static class Backdrop extends Drawable {
-        final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        @Override public void draw(android.graphics.Canvas c) {
-            android.graphics.Rect b = getBounds();
-            float w = b.width(), h = b.height();
-            p.setShader(new android.graphics.LinearGradient(0, 0, w, h, new int[]{0xFF070A14, 0xFF0B1B33, 0xFF04070D},
-                    null, android.graphics.Shader.TileMode.CLAMP));
-            c.drawRect(b, p);
-            glow(c, w * 0.20f, h * 0.30f, w * 0.45f, 0x553BA0C8);
-            glow(c, w * 0.85f, h * 0.40f, w * 0.40f, 0x44285AC8);
-            glow(c, w * 0.55f, h * 0.55f, w * 0.40f, 0x33C86A28);
-        }
-        void glow(android.graphics.Canvas c, float x, float y, float r, int col) {
-            p.setShader(new android.graphics.RadialGradient(x, y, r, col, col & 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
-            c.drawCircle(x, y, r, p);
-        }
-        @Override public void setAlpha(int a) { }
-        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
-        @Override public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
-    }
-
     int dp(int v) { return Math.round(v * d); }
     float dp(float v) { return v * d; }
 
@@ -128,7 +106,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackground(new Backdrop());
+        root.setBackground(makeBackdrop());
 
         // barra superior (arriba a la derecha): Wi-Fi, Ajustes y hora
         LinearLayout top = new LinearLayout(this);
@@ -211,7 +189,7 @@ public class MainActivity extends Activity {
             topBar.setAlpha(a);
         });
         kioskView = new FrameLayout(this);
-        kioskView.setBackground(new Backdrop());
+        kioskView.setBackground(makeBackdrop());
         ((FrameLayout) kioskView).addView(text("Dockly", 26, 0x66FFFFFF, true), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         kioskView.setVisibility(View.GONE);
         root.addView(kioskView, new FrameLayout.LayoutParams(-1, -1));
@@ -656,6 +634,85 @@ public class MainActivity extends Activity {
         buildApps();
     }
 
+    // ---------- temas y fondo ----------
+    android.graphics.Bitmap wallBmp;
+
+    android.graphics.drawable.Drawable makeBackdrop() {
+        String id = prefs.getString("theme", "midnight");
+        if (Themes.IMAGE.equals(id)) {
+            if (wallBmp == null) {
+                File f = new File(getFilesDir(), "wallpaper.jpg");
+                if (f.exists()) wallBmp = BitmapFactory.decodeFile(f.getAbsolutePath());
+            }
+            if (wallBmp != null) return new Themes.Backdrop(Themes.ALL[0], wallBmp);
+        }
+        return new Themes.Backdrop(Themes.byId(id), null);
+    }
+
+    void applyTheme() {
+        rootView.setBackground(makeBackdrop());
+        kioskView.setBackground(makeBackdrop());
+    }
+
+    void themeMenu() {
+        final String cur = prefs.getString("theme", "midnight");
+        final List<String> names = new ArrayList<>();
+        final List<Runnable> acts = new ArrayList<>();
+        for (final Themes.Theme t : Themes.ALL) {
+            names.add((t.id.equals(cur) ? "✓ " : "   ") + t.name);
+            acts.add(() -> { prefs.edit().putString("theme", t.id).apply(); applyTheme(); });
+        }
+        final boolean hasImg = new File(getFilesDir(), "wallpaper.jpg").exists();
+        names.add((Themes.IMAGE.equals(cur) ? "✓ " : "   ") + "Imagen propia…");
+        acts.add(() -> pickWallpaper());
+        if (hasImg) {
+            names.add("   Quitar imagen propia");
+            acts.add(() -> {
+                new File(getFilesDir(), "wallpaper.jpg").delete(); wallBmp = null;
+                if (Themes.IMAGE.equals(cur)) prefs.edit().putString("theme", "midnight").apply();
+                applyTheme();
+            });
+        }
+        names.add("   Cerrar"); acts.add(() -> { });
+        new AlertDialog.Builder(this).setTitle("Tema y fondo").setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
+    }
+
+    void pickWallpaper() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), 89);
+        } catch (Exception e) {
+            File dir = getExternalFilesDir("wallpaper");
+            new AlertDialog.Builder(this).setTitle("Imagen propia")
+                .setMessage("Este equipo no tiene selector de imágenes. Copia una imagen (JPG o PNG, 16:9) con el nombre wallpaper.jpg en la carpeta: "
+                    + (dir == null ? "(no disponible)" : dir.getAbsolutePath()) + " y vuelve a abrir esta opción.")
+                .setPositiveButton("Entendido", null).show();
+        }
+    }
+
+    @android.annotation.SuppressLint("ThreadConstraint")
+    void saveWallpaper(Intent data) {
+        try (InputStream in = getContentResolver().openInputStream(data.getData())) {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384]; int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            byte[] raw = bo.toByteArray();
+            BitmapFactory.Options o = new BitmapFactory.Options(); o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
+            BitmapFactory.Options o2 = new BitmapFactory.Options();
+            o2.inSampleSize = Math.max(1, o.outWidth / 1920);
+            Bitmap bm = BitmapFactory.decodeByteArray(raw, 0, raw.length, o2);
+            if (bm == null) throw new IOException("imagen no válida");
+            try (FileOutputStream fo = new FileOutputStream(new File(getFilesDir(), "wallpaper.jpg"))) {
+                bm.compress(Bitmap.CompressFormat.JPEG, 90, fo);
+            }
+            wallBmp = bm;
+            prefs.edit().putString("theme", Themes.IMAGE).apply();
+            applyTheme();
+        } catch (Exception e) {
+            Toast.makeText(this, "No se pudo usar esa imagen", Toast.LENGTH_LONG).show();
+        }
+    }
+
     // ---------- carátula propia ----------
     Drawable loadCover(String pkg) {
         File f = new File(getFilesDir(), "cover_" + pkg + ".png");
@@ -688,6 +745,7 @@ public class MainActivity extends Activity {
     @android.annotation.SuppressLint("ThreadConstraint")
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == 89 && res == RESULT_OK && data != null && data.getData() != null) { saveWallpaper(data); return; }
         if (req == 88 && res == RESULT_OK && data != null && data.getData() != null && coverPkg != null) {
             try (InputStream in = getContentResolver().openInputStream(data.getData())) {
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();
@@ -797,6 +855,7 @@ public class MainActivity extends Activity {
             if (prefs.getString("catalogUrl", "").trim().isEmpty()) catalogUrlDialog(true);
             else start(new Intent(this, StoreActivity.class));
         });
+        names.add("Tema y fondo…"); acts.add(this::themeMenu);
         names.add("Vigilante de la app de inicio: " + (wd ? "ACTIVADO" : "desactivado"));
         acts.add(() -> { prefs.edit().putBoolean("watchdog", !wd).apply(); onUserInput(); optionsMenu(); });
         names.add("Modo kiosco: " + (kk ? "ACTIVADO" : "desactivado"));
