@@ -767,6 +767,27 @@ public class MainActivity extends Activity {
         catch (Exception e) { Toast.makeText(this, "No se pudo abrir Ajustes", Toast.LENGTH_LONG).show(); }
     }
 
+    // ---------- mantener Dockly como inicio (solo versión directa) ----------
+    boolean homeServiceEnabled() {
+        String en = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return en != null && en.contains(getPackageName() + "/" + getPackageName() + ".HomeService");
+    }
+
+    void toggleHomeCapture(boolean on) {
+        if (on) { prefs.edit().putBoolean("captureHome", false).apply(); optionsMenu(); return; }
+        if (homeServiceEnabled()) { prefs.edit().putBoolean("captureHome", true).apply(); optionsMenu(); return; }
+        new AlertDialog.Builder(this).setTitle("Mantener Dockly como inicio")
+            .setMessage("Algunas TV box reponen su launcher original al reiniciar. Si activas el servicio de accesibilidad «Dockly Launcher», "
+                + "Dockly volverá a mostrarse cuando se abra el launcher original. "
+                + "Solo detecta cuándo se abre ese launcher. No lee ni guarda lo que hay en pantalla. Puedes desactivarlo aquí o en Accesibilidad.")
+            .setPositiveButton("Continuar", (d, w) -> {
+                prefs.edit().putBoolean("captureHome", true).apply();
+                try { start(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+                catch (Exception e) { Toast.makeText(this, "No se pudo abrir Accesibilidad", Toast.LENGTH_LONG).show(); }
+            })
+            .setNegativeButton("Cancelar", null).show();
+    }
+
     // ---------- opciones del launcher ----------
     void optionsMenu() {
         final boolean wd = prefs.getBoolean("watchdog", true), kk = prefs.getBoolean("kiosk", false);
@@ -790,6 +811,11 @@ public class MainActivity extends Activity {
                 optionsMenu();
             }
         });
+        if (BuildConfig.HOME_CAPTURE) {
+            final boolean cap = prefs.getBoolean("captureHome", false) && homeServiceEnabled();
+            names.add("Mantener Dockly como inicio (accesibilidad): " + (cap ? "ACTIVADO" : "desactivado"));
+            acts.add(() -> toggleHomeCapture(cap));
+        }
         if (BuildConfig.SELF_UPDATE) { names.add("Buscar actualización"); acts.add(() -> start(new Intent(this, UpdateActivity.class))); }
         names.add("Información de red"); acts.add(this::networkInfo);
         if (!prefs.getStringSet("hidden", Collections.<String>emptySet()).isEmpty()) {
