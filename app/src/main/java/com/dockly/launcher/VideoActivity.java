@@ -955,13 +955,28 @@ public class VideoActivity extends Activity {
         View focusMe = null;
         for (int i = from; i < to; i++) {
             final int idx = i; Item it = playList.get(i);
-            TextView row = text((i + 1) + "   " + (favs.contains(it.url) ? "★ " : "") + it.name, 17, Color.WHITE, true);
-            row.setSingleLine(true); row.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            row.setPadding(dp(18), dp(11), dp(18), dp(11));
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(14), dp(8), dp(14), dp(8));
+            row.setTag(it);
+            TextView num = text(String.valueOf(i + 1), 15, 0xAAFFFFFF, true);
+            num.setMinWidth(dp(44));
+            row.addView(num);
+            ImageView logo = new ImageView(this);
+            logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LinearLayout.LayoutParams lg = new LinearLayout.LayoutParams(dp(48), dp(32));
+            lg.setMargins(0, 0, dp(12), 0);
+            row.addView(logo, lg);
+            TextView nm = text((favs.contains(it.url) ? "★ " : "") + it.name, 17, Color.WHITE, true);
+            nm.setSingleLine(true); nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
             row.setFocusable(true); row.setClickable(true); row.setDefaultFocusHighlightEnabled(false);
             row.setBackground(i == playIdx ? glass(dp(14), dp(1f), 0x33FFFFFF, 0x1AFFFFFF, false) : null);
             final boolean cur2 = i == playIdx;
-            row.setOnFocusChangeListener((v, f) -> v.setBackground(f ? glass(dp(14), dp(2.5f), 0x40FFFFFF, 0x20FFFFFF, true) : (cur2 ? glass(dp(14), dp(1f), 0x33FFFFFF, 0x1AFFFFFF, false) : null)));
+            row.setOnFocusChangeListener((v, f) -> {
+                v.setBackground(f ? glass(dp(14), dp(2.5f), 0x40FFFFFF, 0x20FFFFFF, true) : (cur2 ? glass(dp(14), dp(1f), 0x33FFFFFF, 0x1AFFFFFF, false) : null));
+                if (f) ensureLogos(idx);
+            });
             row.setOnClickListener(v -> { playIdx = idx; closePanel(); startItem(playList.get(idx)); });
             panelCol.addView(row, new LinearLayout.LayoutParams(-1, -2));
             if (i == playIdx) focusMe = row;
@@ -969,7 +984,20 @@ public class VideoActivity extends Activity {
         panelBox.setVisibility(View.VISIBLE);
         panelOpen = true;
         final View fm = focusMe;
+        ensureLogos(playIdx);
         if (fm != null) { fm.requestFocus(); panelScroll.post(() -> panelScroll.scrollTo(0, Math.max(0, fm.getTop() - dp(160)))); }
+    }
+
+    /** Carga los iconos de los canales cercanos al cursor (no los 2000 de golpe). */
+    void ensureLogos(int center) {
+        int from = Math.max(0, center - 12), to = Math.min(panelCol.getChildCount(), center + 28);
+        for (int k = from; k < to; k++) {
+            View v = panelCol.getChildAt(k);
+            if (!(v instanceof LinearLayout) || !(v.getTag() instanceof Item)) continue;
+            ImageView iv = (ImageView) ((LinearLayout) v).getChildAt(1);
+            Item it = (Item) v.getTag();
+            if (iv.getTag() == null && it.logo != null && !it.logo.isEmpty()) loadLogo(it.logo, iv);
+        }
     }
 
     void closePanel() { panelBox.setVisibility(View.GONE); panelOpen = false; }
