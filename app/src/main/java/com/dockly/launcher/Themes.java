@@ -56,7 +56,12 @@ final class Themes {
 
     /** Fondo según el tema guardado (lo usan el inicio y la Biblioteca). */
     static Drawable make(java.io.File filesDir, android.content.SharedPreferences prefs, Bitmap cached) {
-        String id = prefs.getString("theme", "midnight");
+        return make(filesDir, prefs, cached, null);
+    }
+
+    /** Igual, pero con un tema concreto (vista previa sin guardarlo). */
+    static Drawable make(java.io.File filesDir, android.content.SharedPreferences prefs, Bitmap cached, String forceId) {
+        String id = forceId != null ? forceId : prefs.getString("theme", "midnight");
         if ("ocean".equals(id)) id = "ocean_night";
         if (isScene(id)) return new Scene(id, prefs.getBoolean("anim", true), prefs.getInt("blur", 1));
         if (IMAGE.equals(id)) {

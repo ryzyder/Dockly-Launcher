@@ -644,40 +644,7 @@ public class MainActivity extends Activity {
     void applyTheme() {
         rootView.setBackground(makeBackdrop());
         kioskView.setBackground(makeBackdrop());
-        if (panelRoot != null) panelRoot.setBackground(makeBackdrop());
-    }
-
-    void themeMenu() {
-        final String cur = prefs.getString("theme", "midnight");
-        final List<String> names = new ArrayList<>();
-        final List<Runnable> acts = new ArrayList<>();
-        for (final Themes.Theme t : Themes.ALL) {
-            names.add((t.id.equals(cur) ? "✓ " : "   ") + t.name);
-            acts.add(() -> { prefs.edit().putString("theme", t.id).apply(); applyTheme(); });
-        }
-        for (final String[] sc : Themes.SCENES) {
-            names.add((sc[0].equals(cur) || ("ocean".equals(cur) && sc[0].equals("ocean_night")) ? "✓ " : "   ") + sc[1]);
-            acts.add(() -> { prefs.edit().putString("theme", sc[0]).apply(); applyTheme(); });
-        }
-        final boolean an = prefs.getBoolean("anim", true);
-        names.add("   Animaciones: " + (an ? "ACTIVADAS" : "estáticas (ahorra recursos)"));
-        acts.add(() -> { prefs.edit().putBoolean("anim", !an).apply(); applyTheme(); themeMenu(); });
-        final int bl = prefs.getInt("blur", 1);
-        names.add("   Difuminado del fondo: " + (bl == 0 ? "bajo" : bl == 1 ? "medio" : "alto"));
-        acts.add(() -> { prefs.edit().putInt("blur", (bl + 1) % 3).apply(); applyTheme(); themeMenu(); });
-        final boolean hasImg = new File(getFilesDir(), "wallpaper.jpg").exists();
-        names.add((Themes.IMAGE.equals(cur) ? "✓ " : "   ") + "Imagen propia…");
-        acts.add(() -> pickWallpaper());
-        if (hasImg) {
-            names.add("   Quitar imagen propia");
-            acts.add(() -> {
-                new File(getFilesDir(), "wallpaper.jpg").delete(); wallBmp = null;
-                if (Themes.IMAGE.equals(cur)) prefs.edit().putString("theme", "midnight").apply();
-                applyTheme();
-            });
-        }
-        names.add("   Cerrar"); acts.add(() -> { });
-        new AlertDialog.Builder(this).setTitle("Tema y fondo").setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
+        if (panelRoot != null) { previewing = false; panelRoot.setBackground(makeBackdrop()); }
     }
 
     void pickWallpaper() {
@@ -852,21 +819,34 @@ public class MainActivity extends Activity {
     // ---------- opciones del launcher ----------
     // ---------- panel de opciones por categorías ----------
     static class Row {
-        final String label, desc; final java.util.function.Supplier<String> value; final Runnable act; final boolean closes;
+        final String label, desc; final java.util.function.Supplier<String> value; final Runnable act, onFocus; final boolean closes;
         Row(String label, String desc, java.util.function.Supplier<String> value, Runnable act, boolean closes) {
-            this.label = label; this.desc = desc; this.value = value; this.act = act; this.closes = closes;
+            this(label, desc, value, act, closes, null);
+        }
+        Row(String label, String desc, java.util.function.Supplier<String> value, Runnable act, boolean closes, Runnable onFocus) {
+            this.label = label; this.desc = desc; this.value = value; this.act = act; this.closes = closes; this.onFocus = onFocus;
         }
     }
 
     android.app.Dialog panelDlg; FrameLayout panelRoot; LinearLayout panelCats, panelItems;
     final List<String> pcNames = new ArrayList<>(); final List<List<Row>> pcRows = new ArrayList<>(); int pcSel = 0;
 
-    String themeName() {
-        String id = prefs.getString("theme", "midnight");
-        if (Themes.IMAGE.equals(id)) return "Imagen propia";
-        if ("ocean".equals(id)) id = "ocean_night";
-        for (String[] sc : Themes.SCENES) if (sc[0].equals(id)) return sc[1].replace(" (animado)", "");
-        return Themes.byId(id).name.replace(" (por defecto)", "");
+    boolean previewing = false;
+
+    Row themeRow(final String id, String name, final String cur) {
+        return new Row(name, null, () -> id.equals(cur) ? "✓ en uso" : "",
+            () -> { prefs.edit().putString("theme", id).apply(); applyTheme(); }, false, () -> previewTheme(id));
+    }
+
+    /** Vista previa: solo cambia el fondo del panel, no guarda nada. */
+    void previewTheme(String id) {
+        if (panelRoot == null) return;
+        previewing = true;
+        panelRoot.setBackground(Themes.make(getFilesDir(), prefs, null, id));
+    }
+
+    void restoreBackdrop() {
+        if (previewing && panelRoot != null) { previewing = false; panelRoot.setBackground(makeBackdrop()); }
     }
 
     void addCat(String name, List<Row> rows) { if (!rows.isEmpty()) { pcNames.add(name); pcRows.add(rows); } }
@@ -876,7 +856,29 @@ public class MainActivity extends Activity {
         final boolean wd = prefs.getBoolean("watchdog", true), kk = prefs.getBoolean("kiosk", false);
 
         List<Row> look = new ArrayList<>();
-        look.add(new Row("Tema y fondo", "Escenas animadas, colores, difuminado e imagen propia", this::themeName, this::themeMenu, false));
+        String c0 = prefs.getString("theme", "midnight");
+        final String cur = "ocean".equals(c0) ? "ocean_night" : c0;
+        for (Themes.Theme th : Themes.ALL) look.add(themeRow(th.id, th.name.replace(" (por defecto)", ""), cur));
+        for (String[] sc : Themes.SCENES) look.add(themeRow(sc[0], sc[1], cur));
+        final boolean hasImg = new File(getFilesDir(), "wallpaper.jpg").exists();
+        look.add(new Row("Imagen propia", hasImg ? "Tu imagen guardada" : "Elige una imagen de tu equipo",
+            () -> Themes.IMAGE.equals(cur) ? "✓ en uso" : "",
+            () -> { if (hasImg) { prefs.edit().putString("theme", Themes.IMAGE).apply(); applyTheme(); } else pickWallpaper(); },
+            false, hasImg ? () -> previewTheme(Themes.IMAGE) : null));
+        if (hasImg) {
+            look.add(new Row("Cambiar imagen propia…", null, () -> "", this::pickWallpaper, false));
+            look.add(new Row("Quitar imagen propia", null, () -> "", () -> {
+                new File(getFilesDir(), "wallpaper.jpg").delete(); wallBmp = null;
+                if (Themes.IMAGE.equals(cur)) prefs.edit().putString("theme", "midnight").apply();
+                applyTheme();
+            }, false));
+        }
+        final boolean an = prefs.getBoolean("anim", true);
+        look.add(new Row("Animaciones", "Desactívalas para ahorrar recursos", () -> an ? "ACTIVADAS" : "estáticas",
+            () -> { prefs.edit().putBoolean("anim", !an).apply(); applyTheme(); }, false));
+        final int bl = prefs.getInt("blur", 1);
+        look.add(new Row("Difuminado del fondo", "Más difuminado = fondo más suave y oscuro", () -> bl == 0 ? "bajo" : bl == 1 ? "medio" : "alto",
+            () -> { prefs.edit().putInt("blur", (bl + 1) % 3).apply(); applyTheme(); }, false));
         addCat("Apariencia", look);
 
         List<Row> home = new ArrayList<>();
@@ -994,7 +996,7 @@ public class MainActivity extends Activity {
             tv.setFocusable(true); tv.setClickable(true);
             tv.setBackground(i == pcSel ? new Glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
             tv.setOnFocusChangeListener((v, f) -> {
-                if (f) { pcSel = ci; styleCats(); fillItems(); v.setBackground(new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true)); }
+                if (f) { restoreBackdrop(); pcSel = ci; styleCats(); fillItems(); v.setBackground(new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true)); }
                 else v.setBackground(ci == pcSel ? new Glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
             });
             tv.setOnClickListener(v -> { if (panelItems.getChildCount() > 0) panelItems.getChildAt(0).requestFocus(); });
@@ -1033,12 +1035,15 @@ public class MainActivity extends Activity {
             row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
             String val = r.value.get();
             if (val != null && !val.isEmpty()) {
-                TextView vt = text(val, 16, "ACTIVADO".equals(val) ? 0xFF30D158 : 0xFFB8C4D9, true);
+                TextView vt = text(val, 16, ("ACTIVADO".equals(val) || val.startsWith("✓")) ? 0xFF30D158 : 0xFFB8C4D9, true);
                 vt.setPadding(dp(16), 0, 0, 0);
                 row.addView(vt);
             }
             row.setFocusable(true); row.setClickable(true);
-            row.setOnFocusChangeListener((v, f) -> v.setBackground(f ? new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null));
+            row.setOnFocusChangeListener((v, f) -> {
+                v.setBackground(f ? new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null);
+                if (f) { if (r.onFocus != null) r.onFocus.run(); else restoreBackdrop(); }
+            });
             row.setOnClickListener(v -> {
                 if (r.closes && panelDlg != null) panelDlg.dismiss();
                 r.act.run();
