@@ -255,7 +255,7 @@ public class MainActivity extends Activity {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setGravity(Gravity.CENTER_HORIZONTAL);
-        t.setFocusable(true); t.setClickable(true); t.setLongClickable(longClick != null);
+        t.setFocusable(true); t.setClickable(true); Pointer.hover(t); t.setLongClickable(longClick != null);
         t.setClipChildren(false);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(TW), -2);
         tp.rightMargin = dp(GAP_DP);
@@ -362,6 +362,7 @@ public class MainActivity extends Activity {
         final boolean games = ch.equals("games");
         final boolean video = ch.equals("video");
         final boolean tvg = ch.equals("tv");
+        final boolean lib = ch.equals("lib");
         return new Drawable() {
             final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             { p.setColor(Color.WHITE); p.setTextAlign(android.graphics.Paint.Align.CENTER); p.setTextSize(dp(40)); }
@@ -385,6 +386,22 @@ public class MainActivity extends Activity {
                     c.drawRoundRect(new android.graphics.RectF(cx - w, cy - hh, cx + w, cy + hh), hh * 0.3f, hh * 0.3f, p);
                     c.drawLine(cx, cy - hh, cx - w * 0.45f, cy - hh - hh * 0.55f, p);
                     c.drawLine(cx, cy - hh, cx + w * 0.45f, cy - hh - hh * 0.55f, p);
+                } else if (lib) {
+                    // estante con tres libros de distinta altura (uno inclinado) sobre una base
+                    float cx = r.centerX(), cy = r.centerY(), w = r.width() * 0.34f, hh = r.height() * 0.30f;
+                    p.setStyle(android.graphics.Paint.Style.STROKE);
+                    p.setStrokeWidth(Math.max(2f, r.width() * 0.07f)); p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                    float bw = w * 0.52f, gap = w * 0.16f, base = cy + hh;
+                    float x0 = cx - (bw * 3 + gap * 2) / 2f;
+                    c.drawRoundRect(new android.graphics.RectF(x0, base - hh * 1.5f, x0 + bw, base), bw * 0.2f, bw * 0.2f, p);
+                    float x1 = x0 + bw + gap;
+                    c.drawRoundRect(new android.graphics.RectF(x1, base - hh * 1.9f, x1 + bw, base), bw * 0.2f, bw * 0.2f, p);
+                    float x2 = x1 + bw + gap;
+                    int sv2 = c.save();
+                    c.rotate(14f, x2 + bw, base);
+                    c.drawRoundRect(new android.graphics.RectF(x2 + gap * 0.6f, base - hh * 1.6f, x2 + gap * 0.6f + bw, base), bw * 0.2f, bw * 0.2f, p);
+                    c.restoreToCount(sv2);
+                    c.drawLine(cx - w * 1.15f, base + hh * 0.18f, cx + w * 1.15f, base + hh * 0.18f, p);
                 } else if (video) {
                     // pantalla redondeada con triángulo de reproducción
                     float cx = r.centerX(), cy = r.centerY(), w = r.width() * 0.40f, hh = r.height() * 0.30f;
@@ -471,7 +488,7 @@ public class MainActivity extends Activity {
         iv.setImageDrawable(glyph(glyphKey));
         card.addView(iv, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
         card.setForeground(new Glass(dp(R), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
-        card.setFocusable(true); card.setClickable(true);
+        card.setFocusable(true); card.setClickable(true); Pointer.hover(card);
         card.setDefaultFocusHighlightEnabled(false);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(46), dp(34));
         lp.rightMargin = dp(12);
@@ -510,12 +527,20 @@ public class MainActivity extends Activity {
             sysRow.addView(tile(glyph("video"), null, 0xFFC2410C, "Video", false, () -> start(new Intent(this, VideoActivity.class)), null));
         if (prefs.getBoolean("gamesTile", true))
             sysRow.addView(tile(glyph("games"), null, 0xFF7A3FB5, "Juegos", false, () -> start(new Intent(this, GamesActivity.class)), null));
+        if (prefs.getBoolean("libTile", true))
+            sysRow.addView(tile(glyph("lib"), null, 0xFF1D6FB8, "Biblioteca", false, this::openLibrary, null));
         if (!prefs.getStringSet("hidden", Collections.<String>emptySet()).isEmpty()) {
             sysRow.addView(tile(glyph("\u21BA"), null, 0xFF5A6B85, "Mostrar apps ocultas", false, () -> {
                 prefs.edit().remove("hidden").apply();
                 buildSystem(); buildApps();
             }, null));
         }
+    }
+
+    /** Abre la Biblioteca; si aún no hay hoja configurada, pide primero su ID. */
+    void openLibrary() {
+        if (prefs.getString("catalogUrl", "").trim().isEmpty()) catalogUrlDialog(true);
+        else start(new Intent(this, StoreActivity.class));
     }
 
     List<ResolveInfo> queryApps() {
@@ -801,7 +826,7 @@ public class MainActivity extends Activity {
             final int idx = i;
             TextView r = text(items[i], 18, Color.WHITE, true);
             r.setPadding(dp(16), dp(12), dp(16), dp(12));
-            r.setFocusable(true); r.setClickable(true); r.setDefaultFocusHighlightEnabled(false);
+            r.setFocusable(true); r.setClickable(true); Pointer.hover(r); r.setDefaultFocusHighlightEnabled(false);
             r.setOnFocusChangeListener((v, f) -> {
                 v.setBackground(f ? new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null);
                 if (f) v.requestRectangleOnScreen(new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight()), false);
@@ -1028,10 +1053,9 @@ public class MainActivity extends Activity {
         addCat("Apps", apps);
 
         List<Row> lib = new ArrayList<>();
-        lib.add(new Row("Abrir biblioteca", "Catálogo de apps de tu hoja de Google", () -> "", () -> {
-            if (prefs.getString("catalogUrl", "").trim().isEmpty()) catalogUrlDialog(true);
-            else start(new Intent(this, StoreActivity.class));
-        }, true));
+        final boolean lt = prefs.getBoolean("libTile", true);
+        lib.add(new Row("Acceso en la pantalla de inicio", "Muestra el icono de Biblioteca junto a tus apps", () -> lt ? "ACTIVADO" : "desactivado",
+            () -> { prefs.edit().putBoolean("libTile", !lt).apply(); buildSystem(); }, false));
         lib.add(new Row("ID de la hoja", "Cambia la hoja de Google Sheets del catálogo", () -> {
             String u = prefs.getString("catalogUrl", "").trim();
             return u.isEmpty() ? "sin configurar" : (u.length() > 14 ? u.substring(0, 12) + "…" : u);
@@ -1167,7 +1191,7 @@ public class MainActivity extends Activity {
             final int ci = i;
             TextView tv = text(pcNames.get(i), 18, Color.WHITE, true);
             tv.setPadding(dp(18), dp(12), dp(18), dp(12));
-            tv.setFocusable(true); tv.setClickable(true);
+            tv.setFocusable(true); tv.setClickable(true); Pointer.hover(tv);
             tv.setBackground(i == pcSel ? new Glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
             tv.setOnFocusChangeListener((v, f) -> {
                 if (f) v.requestRectangleOnScreen(new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight()), false);
@@ -1175,7 +1199,10 @@ public class MainActivity extends Activity {
                 else if (f) { restoreBackdrop(); pcSel = ci; styleCats(); fillItems(); v.setBackground(new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true)); }
                 else v.setBackground(ci == pcSel ? new Glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
             });
-            tv.setOnClickListener(v -> { if (panelItems.getChildCount() > 0) panelItems.getChildAt(0).requestFocus(); });
+            tv.setOnClickListener(v -> {
+                if (pcSel != ci) { restoreBackdrop(); pcSel = ci; styleCats(); fillItems(); }   // con mouse el clic también elige la categoría
+                if (panelItems.getChildCount() > 0) panelItems.getChildAt(0).requestFocus();
+            });
             tv.setOnKeyListener((v, code, ev) -> navPanel(panelCats, v, code, ev, true));
             panelCats.addView(tv, new LinearLayout.LayoutParams(-1, -2));
         }
@@ -1237,7 +1264,7 @@ public class MainActivity extends Activity {
                 vt.setPadding(dp(16), 0, 0, 0);
                 row.addView(vt);
             }
-            row.setFocusable(true); row.setClickable(true);
+            row.setFocusable(true); row.setClickable(true); Pointer.hover(row);
             row.setOnFocusChangeListener((v, f) -> {
                 if (f) v.requestRectangleOnScreen(new android.graphics.Rect(0, -dp(24), v.getWidth(), v.getHeight() + dp(24)), false);
                 v.setBackground(f ? new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null);
@@ -1362,6 +1389,12 @@ public class MainActivity extends Activity {
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
         if (e.getAction() == MotionEvent.ACTION_DOWN) onUserInput();
         return super.dispatchTouchEvent(e);
+    }
+    /** Mouse / air mouse: mover el puntero o girar la rueda también cancela la cuenta atrás. */
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_HOVER_MOVE || a == MotionEvent.ACTION_SCROLL) onUserInput();
+        return super.dispatchGenericMotionEvent(e);
     }
 
     private android.content.BroadcastReceiver usbRx;

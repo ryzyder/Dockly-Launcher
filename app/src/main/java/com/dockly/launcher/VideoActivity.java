@@ -107,7 +107,7 @@ public class VideoActivity extends Activity {
     TextView pill(String label, final Runnable click) {
         TextView t = text(label, 14, Color.WHITE, true);
         t.setPadding(dp(16), dp(8), dp(16), dp(8));
-        t.setFocusable(true); t.setClickable(true); t.setDefaultFocusHighlightEnabled(false);
+        t.setFocusable(true); t.setClickable(true); Pointer.hover(t); t.setDefaultFocusHighlightEnabled(false);
         t.setBackground(glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
         t.setOnFocusChangeListener((v, f) -> {
             v.setBackground(f ? glass(dp(40), dp(2.5f), 0x66FFFFFF, 0x30FFFFFF, true) : glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
@@ -232,6 +232,8 @@ public class VideoActivity extends Activity {
         pbp.setMargins(0, dp(24), dp(24), dp(24));
         playerLayer.addView(panelBox, pbp);
         root.addView(playerLayer, new FrameLayout.LayoutParams(-1, -1));
+        // mouse / air mouse: clic sobre la imagen = tecla OK (TV: abre la lista de canales; video: pausa/reanuda)
+        playerLayer.setOnClickListener(v -> { if (playing && player != null && !panelOpen) handlePlayerKey(KeyEvent.KEYCODE_DPAD_CENTER); });
 
         setContentView(root);
         reload();
@@ -685,7 +687,7 @@ public class VideoActivity extends Activity {
         TextView tv = text(label, 16, Color.WHITE, true);
         tv.setTag(id); tv.setSingleLine(true); tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
         tv.setPadding(dp(16), dp(11), dp(16), dp(11));
-        tv.setFocusable(true); tv.setClickable(true); tv.setDefaultFocusHighlightEnabled(false);
+        tv.setFocusable(true); tv.setClickable(true); Pointer.hover(tv); tv.setDefaultFocusHighlightEnabled(false);
         tv.setBackground(id.equals(cur) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
         tv.setOnFocusChangeListener((v, f) -> {
             if (f) { if (!id.equals(cur)) select(id); v.setBackground(glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true)); }
@@ -880,7 +882,7 @@ public class VideoActivity extends Activity {
             nm.setSingleLine(true); nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
             row.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
             row.setTag(it);
-            row.setFocusable(true); row.setClickable(true); row.setDefaultFocusHighlightEnabled(false);
+            row.setFocusable(true); row.setClickable(true); Pointer.hover(row); row.setDefaultFocusHighlightEnabled(false);
             row.setOnFocusChangeListener((v, f) -> {
                 v.setBackground(f ? glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null);
                 if (f) { lastListIdx = idx; ensureListLogos(idx); }
@@ -1030,7 +1032,7 @@ public class VideoActivity extends Activity {
             TextView nm = text((favs.contains(it.url) ? "★ " : "") + it.name, 17, Color.WHITE, true);
             nm.setSingleLine(true); nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
             row.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
-            row.setFocusable(true); row.setClickable(true); row.setDefaultFocusHighlightEnabled(false);
+            row.setFocusable(true); row.setClickable(true); Pointer.hover(row); row.setDefaultFocusHighlightEnabled(false);
             row.setBackground(i == playIdx ? glass(dp(14), dp(1f), 0x33FFFFFF, 0x1AFFFFFF, false) : null);
             final boolean cur2 = i == playIdx;
             row.setOnFocusChangeListener((v, f) -> {

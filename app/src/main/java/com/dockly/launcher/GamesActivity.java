@@ -91,7 +91,7 @@ public class GamesActivity extends Activity {
     TextView pill(String label, final Runnable click) {
         TextView t = text(label, 14, Color.WHITE, true);
         t.setPadding(dp(16), dp(8), dp(16), dp(8));
-        t.setFocusable(true); t.setClickable(true); t.setDefaultFocusHighlightEnabled(false);
+        t.setFocusable(true); t.setClickable(true); Pointer.hover(t); t.setDefaultFocusHighlightEnabled(false);
         t.setBackground(glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
         t.setOnFocusChangeListener((v, f) -> {
             v.setBackground(f ? glass(dp(40), dp(2.5f), 0x66FFFFFF, 0x30FFFFFF, true) : glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
@@ -235,7 +235,7 @@ public class GamesActivity extends Activity {
         TextView tv = text(label, 17, Color.WHITE, true);
         tv.setTag(id);
         tv.setPadding(dp(16), dp(11), dp(16), dp(11));
-        tv.setFocusable(true); tv.setClickable(true); tv.setDefaultFocusHighlightEnabled(false);
+        tv.setFocusable(true); tv.setClickable(true); Pointer.hover(tv); tv.setDefaultFocusHighlightEnabled(false);
         tv.setBackground(id.equals(cur) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
         tv.setOnFocusChangeListener((v, f) -> {
             if (f) { if (!id.equals(cur)) select(id); v.setBackground(glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true)); }
@@ -365,7 +365,7 @@ public class GamesActivity extends Activity {
     View card(final Games.Game g) {
         final Games.Sys s = Games.sys(g.sys);
         FrameLayout c = new FrameLayout(this);
-        c.setFocusable(true); c.setClickable(true); c.setDefaultFocusHighlightEnabled(false);
+        c.setFocusable(true); c.setClickable(true); Pointer.hover(c); c.setDefaultFocusHighlightEnabled(false);
         int dark = Color.argb(255, (int) (Color.red(s.color) * 0.5f), (int) (Color.green(s.color) * 0.5f), (int) (Color.blue(s.color) * 0.5f));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{s.color, dark});
         bg.setCornerRadius(dp(14));
@@ -922,8 +922,8 @@ public class GamesActivity extends Activity {
         if (busy) { Toast.makeText(this, "Espera a que termine la tarea en curso", Toast.LENGTH_SHORT).show(); return; }
         busy = true;
         final boolean[] cancel = {false};
-        final AlertDialog dlg = new AlertDialog.Builder(this).setTitle(it.name).setMessage("Descargando…")
-            .setNegativeButton("Cancelar", (x, w) -> cancel[0] = true).setCancelable(false).create();
+        final GlassDialog dlg = new GlassDialog(this, it.name).message("Descargando…").progress().cancelable(false)
+            .button("Cancelar", () -> cancel[0] = true);
         dlg.show();
         new Thread(() -> {
             File dir = new File(lib, it.sys); dir.mkdirs();
@@ -941,7 +941,7 @@ public class GamesActivity extends Activity {
                         if (cancel[0]) throw new IOException("cancelado");
                         fo.write(buf, 0, n); md.update(buf, 0, n); got += n;
                         int pct = total > 0 ? (int) (got * 100 / total) : -1;
-                        if (pct != last) { last = pct; final String m = pct >= 0 ? "Descargando… " + pct + " %" : "Descargando… " + (got / 1048576) + " MB"; h.post(() -> dlg.setMessage(m)); }
+                        if (pct != last) { last = pct; final String m = pct >= 0 ? "Descargando… " + pct + " %" : "Descargando… " + (got / 1048576) + " MB"; final int fp = pct; h.post(() -> { dlg.setMessage(m); dlg.setPercent(fp); }); }
                     }
                 }
                 StringBuilder hex = new StringBuilder();
@@ -955,7 +955,7 @@ public class GamesActivity extends Activity {
             h.post(() -> {
                 dlg.dismiss();
                 if (destroyed) return;
-                if (ferr != null) { if (!cancel[0]) new AlertDialog.Builder(this).setTitle("No se pudo descargar").setMessage(ferr).setPositiveButton("Cerrar", null).show(); return; }
+                if (ferr != null) { if (!cancel[0]) new GlassDialog(this, "No se pudo descargar").message(ferr).cancelable(true).button("Cerrar", null).show(); return; }
                 if (queue != null && queue.size() > 1) { List<SheetItem> rest = new ArrayList<>(queue.subList(1, queue.size())); download(rest.get(0), rest); }
                 else { Toast.makeText(this, "Descarga completada. Escaneando…", Toast.LENGTH_SHORT).show(); scanAll(); }
                 refreshView();

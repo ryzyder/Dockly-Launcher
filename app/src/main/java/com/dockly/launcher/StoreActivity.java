@@ -52,7 +52,7 @@ public class StoreActivity extends Activity {
     TextView statusText, descBar;
     List<Item> items = null;
     boolean cancelled;
-    AlertDialog progress;
+    GlassDialog progress;
 
     int dp(int v) { return Math.round(v * d); }
     int dp(float v) { return Math.round(v * d); }
@@ -97,7 +97,7 @@ public class StoreActivity extends Activity {
         TextView reload = new TextView(this);
         reload.setText("Actualizar lista"); reload.setTextSize(15); reload.setTextColor(Color.WHITE); reload.setTypeface(Typeface.DEFAULT_BOLD);
         reload.setPadding(dp(18), dp(8), dp(18), dp(8));
-        reload.setFocusable(true); reload.setClickable(true); reload.setDefaultFocusHighlightEnabled(false);
+        reload.setFocusable(true); reload.setClickable(true); Pointer.hover(reload); reload.setDefaultFocusHighlightEnabled(false);
         reload.setBackground(new MainActivity.Glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
         reload.setOnFocusChangeListener((v, f) -> {
             v.setBackground(f ? new MainActivity.Glass(dp(40), dp(2.5f), 0x66FFFFFF, 0x30FFFFFF, true)
@@ -112,7 +112,7 @@ public class StoreActivity extends Activity {
         TextView cfg = new TextView(this);
         cfg.setText("Cambiar ID de Sheet"); cfg.setTextSize(15); cfg.setTextColor(Color.WHITE); cfg.setTypeface(Typeface.DEFAULT_BOLD);
         cfg.setPadding(dp(18), dp(8), dp(18), dp(8));
-        cfg.setFocusable(true); cfg.setClickable(true); cfg.setDefaultFocusHighlightEnabled(false);
+        cfg.setFocusable(true); cfg.setClickable(true); Pointer.hover(cfg); cfg.setDefaultFocusHighlightEnabled(false);
         cfg.setBackground(new MainActivity.Glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
         cfg.setOnFocusChangeListener((v, f) -> {
             v.setBackground(f ? new MainActivity.Glass(dp(40), dp(2.5f), 0x66FFFFFF, 0x30FFFFFF, true)
@@ -428,7 +428,7 @@ public class StoreActivity extends Activity {
         card.addView(pill, pp);
 
         card.setForeground(new MainActivity.Glass(dp(R), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
-        card.setFocusable(true); card.setClickable(true); card.setDefaultFocusHighlightEnabled(false);
+        card.setFocusable(true); card.setClickable(true); Pointer.hover(card); card.setDefaultFocusHighlightEnabled(false);
         card.setOnFocusChangeListener((v, f) -> {
             card.setForeground(f ? new MainActivity.Glass(dp(R), dp(2.5f), 0x00FFFFFF, 0x00FFFFFF, true)
                                  : new MainActivity.Glass(dp(R), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
@@ -500,8 +500,8 @@ public class StoreActivity extends Activity {
 
     void download(final Item it) {
         cancelled = false;
-        progress = new AlertDialog.Builder(this).setTitle(it.nombre).setMessage("Descargando…")
-                .setNegativeButton("Cancelar", (dlg, w) -> cancelled = true).setCancelable(false).create();
+        progress = new GlassDialog(this, it.nombre).message("Descargando…").progress().cancelable(false)
+                .button("Cancelar", () -> cancelled = true);
         progress.show();
         new Thread(() -> {
             File out = new File(getCacheDir(), "dl_" + it.paquete + ".apk");
@@ -517,7 +517,7 @@ public class StoreActivity extends Activity {
                         if (cancelled) throw new IOException("cancelado");
                         fo.write(buf, 0, n); md.update(buf, 0, n); got += n;
                         int pct = total > 0 ? (int) (got * 100 / total) : -1;
-                        if (pct != lastPct) { lastPct = pct; final String m = pct >= 0 ? "Descargando… " + pct + " %" : "Descargando… " + (got / 1024) + " KB"; h.post(() -> progress.setMessage(m)); }
+                        if (pct != lastPct) { lastPct = pct; final String m = pct >= 0 ? "Descargando… " + pct + " %" : "Descargando… " + (got / 1024) + " KB"; final int fp = pct; h.post(() -> { progress.setMessage(m); progress.setPercent(fp); }); }
                     }
                 }
                 StringBuilder hex = new StringBuilder();
@@ -526,12 +526,12 @@ public class StoreActivity extends Activity {
                 try (InputStream chk = new FileInputStream(out)) {
                     if (chk.read() != 'P' || chk.read() != 'K') { out.delete(); throw new IOException("el enlace no devuelve un APK (¿es un enlace de Drive con aviso?)"); }
                 }
-                h.post(() -> { progress.setMessage("Instalando…"); });
+                h.post(() -> { progress.setMessage("Instalando…"); progress.setPercent(-1); });
                 install(out, it.paquete);
                 h.post(() -> progress.dismiss());
             } catch (final Exception e) {
                 out.delete();
-                h.post(() -> { progress.dismiss(); if (!cancelled) new AlertDialog.Builder(this).setTitle("No se pudo descargar").setMessage(String.valueOf(e.getMessage())).setPositiveButton("Cerrar", null).show(); });
+                h.post(() -> { progress.dismiss(); if (!cancelled) new GlassDialog(this, "No se pudo descargar").message(String.valueOf(e.getMessage())).cancelable(true).button("Cerrar", null).show(); });
             }
         }).start();
     }
