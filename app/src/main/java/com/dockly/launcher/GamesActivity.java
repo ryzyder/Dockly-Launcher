@@ -797,10 +797,14 @@ public class GamesActivity extends Activity {
         try {
             Intent i;
             if (e.kind == Games.RETRO) {
-                if (g.path.isEmpty()) { Toast.makeText(this, "RetroArch necesita la ruta real del archivo. Añade la carpeta desde el almacenamiento del equipo.", Toast.LENGTH_LONG).show(); return; }
+                // EmuCore recibe el juego por URI (copia a su caché): no necesita permisos de almacenamiento, que en Android 11+ no
+                // alcanzan para leer la carpeta de Dockly. RetroArch sí necesita la ruta real.
+                final boolean viaUri = e.id.equals("emucore") && g.uri.startsWith("content://");
+                if (!viaUri && g.path.isEmpty()) { Toast.makeText(this, "RetroArch necesita la ruta real del archivo. Añade la carpeta desde el almacenamiento del equipo.", Toast.LENGTH_LONG).show(); return; }
                 i = new Intent(Intent.ACTION_MAIN);
                 i.setComponent(new ComponentName(pkg, "com.retroarch.browser.retroactivity.RetroActivityFuture"));
-                i.putExtra("ROM", g.path);
+                if (viaUri) { i.setData(Uri.parse(g.uri)); i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+                i.putExtra("ROM", viaUri ? g.uri : g.path);
                 // EmuCore trae sus núcleos como librerías nativas (lib<núcleo>_libretro_android.so); RetroArch los usa desde su carpeta cores/.
                 i.putExtra("LIBRETRO", e.id.equals("emucore")
                         ? getPackageManager().getApplicationInfo(pkg, 0).nativeLibraryDir + "/lib" + pc[1] + "_libretro_android.so"

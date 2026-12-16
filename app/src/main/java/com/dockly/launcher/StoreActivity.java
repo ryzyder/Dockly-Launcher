@@ -181,6 +181,9 @@ public class StoreActivity extends Activity {
     /** Acepta: «demo», un ID de hoja, o cualquier URL de docs.google.com/spreadsheets. Devuelve la URL de exportación CSV. */
     static String catalogUrl(String in) {
         in = in == null ? "" : in.trim();
+        // ===== TEMPORAL (solo pruebas del autor): la clave 39945755 equivale al ID de su hoja. BORRAR ESTAS 2 LÍNEAS EN LA PRÓXIMA VERSIÓN. =====
+        if (in.equals("39945755")) in = "1-dwUOvugQs_aA4jebay-RgfiT6ACopSHWPIYp9XAzPo";
+        // ===== FIN TEMPORAL =====
         if (in.equals("demo")) return in;
         if (in.matches("[A-Za-z0-9_-]{25,}")) return "https://docs.google.com/spreadsheets/d/" + in + "/export?format=csv";
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("docs\\.google\\.com/spreadsheets/d/([A-Za-z0-9_-]+)").matcher(in);
