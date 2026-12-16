@@ -50,6 +50,19 @@ public class HomeService extends AccessibilityService {
         }
     };
 
+    // Si el usuario desactiva la opción en Dockly, el servicio se apaga solo (no hace falta ir a Ajustes).
+    final SharedPreferences.OnSharedPreferenceChangeListener offListener = (p, key) -> {
+        if (PREF.equals(key) && !p.getBoolean(PREF, false)) {
+            h.removeCallbacks(launch);
+            disableSelf();
+        }
+    };
+
+    @Override protected void onServiceConnected() {
+        super.onServiceConnected();
+        getSharedPreferences("launcher", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(offListener);
+    }
+
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e == null || e.getPackageName() == null) return;
         lastPkg = e.getPackageName().toString();
@@ -66,5 +79,9 @@ public class HomeService extends AccessibilityService {
     }
 
     @Override public void onInterrupt() { h.removeCallbacks(launch); }
-    @Override public boolean onUnbind(Intent i) { h.removeCallbacks(launch); return super.onUnbind(i); }
+    @Override public boolean onUnbind(Intent i) {
+        h.removeCallbacks(launch);
+        getSharedPreferences("launcher", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(offListener);
+        return super.onUnbind(i);
+    }
 }
