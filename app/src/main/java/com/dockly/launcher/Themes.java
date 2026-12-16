@@ -269,7 +269,8 @@ final class Themes {
             if (b.isEmpty()) return;
             float w = b.width(), h = b.height();
             ensure(w, h);
-            int ow = Math.max(1, Math.round(w / div)), oh = Math.max(1, Math.round(h / div));
+            // el lienzo reducido no crece con la resolución: en 4K cuesta lo mismo que en 1080p
+            int ow = Math.max(1, Math.min(Math.round(w / div), 480)), oh = Math.max(1, Math.round(h * ow / w));
             if (off == null || off.getWidth() != ow || off.getHeight() != oh) {
                 off = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888);
                 offC = new Canvas(off);
