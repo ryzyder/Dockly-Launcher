@@ -162,13 +162,10 @@ final class Themes {
                     nb = 10; ns = 70; pal = new int[]{0xFF7CF0C8, 0xFF6AB8FF, 0xFFB49BFF};
                     sky = new LinearGradient(0, 0, 0, h, new int[]{0xFF02060F, 0xFF061529, 0xFF0A222E}, null, Shader.TileMode.CLAMP);
                     int[] ac = {0xFF3DDC97, 0xFF22D3EE, 0xFF8B5CF6};
-                    float[] base = {0.28f, 0.36f, 0.22f}, amp = {0.05f, 0.07f, 0.04f}, hk = {0.28f, 0.32f, 0.22f};
-                    for (int k = 0; k < 3; k++) {
-                        float y0 = h * (base[k] - amp[k] - 0.03f), y1 = h * (base[k] + amp[k] + hk[k] + 0.03f);
-                        cur[k] = new LinearGradient(0, y0, 0, y1,
-                            new int[]{0x00000000 | (ac[k] & 0xFFFFFF), 0xBB000000 | (ac[k] & 0xFFFFFF), 0x55000000 | (ac[k] & 0xFFFFFF), 0x00000000 | (ac[k] & 0xFFFFFF)},
-                            new float[]{0f, 0.45f, 0.72f, 1f}, Shader.TileMode.CLAMP);
-                    }
+                    for (int k = 0; k < 3; k++)
+                        cur[k] = new LinearGradient(0, 0, 0, 1,
+                            new int[]{0x00000000 | (ac[k] & 0xFFFFFF), 0xB0000000 | (ac[k] & 0xFFFFFF), 0x60000000 | (ac[k] & 0xFFFFFF), 0x00000000 | (ac[k] & 0xFFFFFF)},
+                            new float[]{0f, 0.40f, 0.75f, 1f}, Shader.TileMode.CLAMP);
                     break;
                 case "ocean_night":
                     nb = 8; ns = 50; pal = new int[]{0xFF9CC4FF, 0xFFBFD8FF, 0xFF6FA0E0};
@@ -220,6 +217,21 @@ final class Themes {
                 c.drawCircle(st[0] * w, st[1] * h, (0.8f + (st[2] % 1f)) * s, p);
             }
             p.setAlpha(255);
+        }
+
+        void drawMoon(Canvas c, float w, float h, float t) {
+            float s = w / 1280f, mx = w * 0.78f, my = h * 0.20f, hz = h * 0.555f;
+            p.setShader(null); p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFFF4F1DE); c.drawCircle(mx, my, w * 0.038f, p);
+            p.setColor(0x22000000); c.drawCircle(mx - w * 0.012f, my - w * 0.004f, w * 0.008f, p);
+            for (int i = 0; i < 14; i++) {                              // reflejo de la luna temblando
+                float yy = hz + (i + 0.5f) * h * 0.030f;
+                float ww = (w * 0.05f) * (1f - i / 16f) * (0.7f + 0.3f * (float) Math.sin(t * 1.3f + i * 0.9f));
+                float off2 = (float) Math.sin(t * 0.8f + i) * w * 0.006f;
+                p.setColor(((int) (130 * (1f - i / 15f)) << 24) | 0xF4F1DE);
+                rf.set(mx + off2 - ww, yy, mx + off2 + ww, yy + 3 * s);
+                c.drawRoundRect(rf, 3 * s, 3 * s, p);
+            }
         }
 
         /** Franja ondulada rellena hacia abajo. */
@@ -280,44 +292,30 @@ final class Themes {
                     break;
                 }
                 case "aurora": {
-                    drawStars(c, w, h, t);
                     float[] base = {0.28f, 0.36f, 0.22f}, amp = {0.05f, 0.07f, 0.04f}, hk = {0.28f, 0.32f, 0.22f}, sp = {0.25f, 0.18f, 0.31f};
+                    float sw = 2f * w / ow;                         // franjas de 2 píxeles de la imagen reducida
+                    p.setAntiAlias(false);
                     for (int k = 0; k < 3; k++) {
-                        path.reset();
-                        int n = 0;
-                        for (float x = 0; x <= w + 30; x += 30, n++) {
-                            float u = x / w;
-                            float y = h * (base[k] + amp[k] * (float) Math.sin(u * 6f + k * 1.7f + t * sp[k]) + 0.02f * (float) Math.sin(u * 13f + t * 0.4f));
-                            if (n == 0) path.moveTo(x, y); else path.lineTo(x, y);
+                        p.setShader(cur[k]);
+                        for (float x = 0; x < w; x += sw) {
+                            float u = (x + sw / 2f) / w;
+                            float yTop = h * (base[k] + amp[k] * (float) Math.sin(u * 6f + k * 1.7f + t * sp[k])
+                                + 0.02f * (float) Math.sin(u * 13f + t * 0.4f) - 0.06f);
+                            float hh = h * (hk[k] * (0.75f + 0.25f * (float) Math.sin(u * 4f + t * 0.3f + k)) + 0.10f);
+                            float ray = 0.70f + 0.30f * (float) Math.sin(u * 40f + k * 2f + t * 0.6f);
+                            p.setAlpha((int) (215 * ray));
+                            c.save(); c.translate(x, yTop); c.scale(1f, hh);
+                            c.drawRect(0, 0, sw, 1f, p);
+                            c.restore();
                         }
-                        for (float x = w + 30 - ((w + 30) % 30); x >= 0; x -= 30) {
-                            float u = x / w;
-                            float y = h * (base[k] + amp[k] * (float) Math.sin(u * 6f + k * 1.7f + t * sp[k]) + 0.02f * (float) Math.sin(u * 13f + t * 0.4f)
-                                + hk[k] * (0.75f + 0.25f * (float) Math.sin(u * 4f + t * 0.3f + k)));
-                            path.lineTo(x, y);
-                        }
-                        path.close();
-                        p.setShader(cur[k]); p.setAlpha((int) (200 + 55 * (float) Math.sin(t * 0.5f + k)));
-                        c.drawPath(path, p);
                     }
-                    p.setShader(null); p.setAlpha(255);
+                    p.setAntiAlias(true); p.setShader(null); p.setAlpha(255);
                     drawBokeh(c, w, h, t, true);
                     break;
                 }
                 case "ocean_night": {
-                    drawStars(c, w, h, t);
-                    float mx = w * 0.78f, my = h * 0.20f, hz = h * 0.555f;
-                    p.setShader(moonGlow); c.drawCircle(mx, my, w * 0.22f, p); p.setShader(null);
-                    p.setColor(0xFFF4F1DE); c.drawCircle(mx, my, w * 0.038f, p);
-                    p.setColor(0x22000000); c.drawCircle(mx - w * 0.012f, my - w * 0.004f, w * 0.008f, p);
-                    for (int i = 0; i < 14; i++) {                              // reflejo de la luna temblando
-                        float yy = hz + (i + 0.5f) * h * 0.030f;
-                        float ww = (w * 0.05f) * (1f - i / 16f) * (0.7f + 0.3f * (float) Math.sin(t * 1.3f + i * 0.9f));
-                        float off = (float) Math.sin(t * 0.8f + i) * w * 0.006f;
-                        p.setColor(((int) (130 * (1f - i / 15f)) << 24) | 0xF4F1DE);
-                        rf.set(mx + off - ww, yy, mx + off + ww, yy + 3 * s);
-                        c.drawRoundRect(rf, 3 * s, 3 * s, p);
-                    }
+                    float hz = h * 0.555f;
+                    p.setShader(moonGlow); c.drawCircle(w * 0.78f, h * 0.20f, w * 0.22f, p); p.setShader(null);
                     for (int k = 0; k < 4; k++)
                         waveLine(c, w, hz + h * (0.07f + 0.10f * k), h * 0.008f * (1 + k * 0.4f), 7f + k * 2f, t * (0.35f + 0.1f * k) + k * 2f, 0x33A8C8FF - k * 0x06000000, (1.5f + k) * s);
                     drawBokeh(c, w, h, t, false);
@@ -335,6 +333,8 @@ final class Themes {
             }
             c.restore();
             outC.drawBitmap(off, null, b, bp);                 // ampliar = difuminar
+            if (id.equals("aurora") || id.equals("ocean_night")) drawStars(outC, w, h, t);   // formas nítidas a resolución completa
+            if (id.equals("ocean_night")) drawMoon(outC, w, h, t);
             p.setShader(scrim); outC.drawRect(b, p); p.setShader(null);
 
             if (animate && running) {
