@@ -815,6 +815,14 @@ public class MainActivity extends Activity {
             final boolean cap = prefs.getBoolean("captureHome", false) && homeServiceEnabled();
             names.add("Mantener Dockly como inicio (accesibilidad): " + (cap ? "ACTIVADO" : "desactivado"));
             acts.add(() -> toggleHomeCapture(cap));
+            names.add("Diagnóstico de accesibilidad");
+            acts.add(() -> {
+                String lg = prefs.getString("homeLog", "");
+                new AlertDialog.Builder(this).setTitle("Diagnóstico")
+                    .setMessage("Servicio activo: " + (homeServiceEnabled() ? "sí" : "no") + "\nOpción: " + (prefs.getBoolean("captureHome", false) ? "activada" : "desactivada")
+                        + "\n\nÚltimos eventos:\n" + (lg.isEmpty() ? "(ninguno todavía: pulsa Inicio y vuelve aquí)" : lg))
+                    .setPositiveButton("Cerrar", null).show();
+            });
         }
         if (BuildConfig.SELF_UPDATE) { names.add("Buscar actualización"); acts.add(() -> start(new Intent(this, UpdateActivity.class))); }
         names.add("Información de red"); acts.add(this::networkInfo);
