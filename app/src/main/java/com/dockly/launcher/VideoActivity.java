@@ -23,6 +23,8 @@ import android.widget.Toast;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.C;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 
 import java.io.ByteArrayOutputStream;
@@ -43,10 +45,28 @@ import java.util.Set;
  * Apartado Video: reproduce listas M3U/M3U8 que añade el usuario y la pestaña «Videos» de su hoja.
  * Dockly no incluye ni ofrece listas ni contenido.
  */
+@android.annotation.SuppressLint("UnsafeOptInUsageError")
 public class VideoActivity extends Activity {
     static class Item { String name, group, url; }
 
+    /** Barra de progreso de cristal: lo reproducido y lo ya cargado. */
+    static class Bar extends View {
+        float played, buffered;
+        final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        Bar(android.content.Context c) { super(c); }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float w = getWidth(), h = getHeight(), r = h / 2f;
+            p.setColor(0x33FFFFFF); cv.drawRoundRect(0, 0, w, h, r, r, p);
+            p.setColor(0x66FFFFFF); cv.drawRoundRect(0, 0, Math.max(h, w * buffered), h, r, r, p);
+            p.setColor(0xFFFFFFFF); cv.drawRoundRect(0, 0, Math.max(h, w * played), h, r, r, p);
+        }
+    }
+
     SharedPreferences prefs; float d;
+    LinearLayout controls; Bar progress; TextView timeText;
+    final Runnable ticker = new Runnable() {
+        @Override public void run() { updateBar(); h.postDelayed(this, 500); }
+    };
     final Handler h = new Handler(Looper.getMainLooper());
     FrameLayout root, playerLayer; TextView status, overlay;
     LinearLayout groupCol, list;
@@ -54,10 +74,10 @@ public class VideoActivity extends Activity {
     SurfaceView surface;
     ExoPlayer player;
     final List<Item> items = new ArrayList<>();
-    String cur = "all"; int shown = 80;
+    String cur = "all"; int shown = 80; volatile int sheetRows = -1;
     volatile boolean destroyed;
     boolean playing;
-    final Runnable hideOverlay = () -> { if (overlay != null) overlay.setVisibility(View.GONE); };
+    final Runnable hideOverlay = () -> { if (overlay != null) overlay.setVisibility(View.GONE); if (controls != null) controls.setVisibility(View.GONE); };
 
     int dp(int v) { return Math.round(v * d); }
     float dp(float v) { return v * d; }
@@ -155,6 +175,19 @@ public class VideoActivity extends Activity {
         FrameLayout.LayoutParams op = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         op.setMargins(dp(40), dp(32), 0, 0);
         playerLayer.addView(overlay, op);
+        controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        controls.setPadding(dp(26), dp(14), dp(26), dp(16));
+        controls.setBackground(glass(dp(26), dp(1.2f), 0x77000000, 0x55000000, false));
+        timeText = text("", 15, Color.WHITE, true);
+        progress = new Bar(this);
+        controls.addView(timeText);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, dp(8));
+        barLp.setMargins(0, dp(8), 0, 0);
+        controls.addView(progress, barLp);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        cp.setMargins(dp(40), 0, dp(40), dp(32));
+        playerLayer.addView(controls, cp);
         root.addView(playerLayer, new FrameLayout.LayoutParams(-1, -1));
 
         setContentView(root);
@@ -214,7 +247,7 @@ public class VideoActivity extends Activity {
         String u = StoreActivity.catalogUrl(prefs.getString("catalogUrl", ""));
         String tail = "/export?format=csv";
         if (u.startsWith("https://docs.google.com/spreadsheets/d/") && u.endsWith(tail))
-            return u.substring(0, u.length() - tail.length()) + "/gviz/tq?tqx=out:csv&sheet=Videos";
+            return u.substring(0, u.length() - tail.length()) + "/gviz/tq?tqx=out:csv&headers=1&sheet=Videos";
         return "";
     }
 
@@ -224,12 +257,23 @@ public class VideoActivity extends Activity {
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; TV) Dockly");
         c.setConnectTimeout(15000); c.setReadTimeout(25000); c.setInstanceFollowRedirects(true);
         if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+        String ct = c.getContentType() == null ? "" : c.getContentType().toLowerCase(Locale.ROOT);
+        if (ct.startsWith("video/") || ct.startsWith("audio/")) throw new IOException("es un video, no una lista");
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
         try (InputStream in = c.getInputStream()) {
             byte[] buf = new byte[16384]; int n;
             while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); if (bo.size() > cap) throw new IOException("lista demasiado grande"); }
         }
         return bo.toString("UTF-8");
+    }
+
+    /** Extensiones de archivos de video/audio: no se descargan para ver si son listas. */
+    static boolean isMediaFile(String url) {
+        String u = url.toLowerCase(Locale.ROOT);
+        int q = u.indexOf('?'); if (q > 0) u = u.substring(0, q);
+        String[] ext = {".mp4", ".mkv", ".avi", ".webm", ".mov", ".ts", ".m4v", ".flv", ".mp3", ".aac", ".mpd", ".wmv", ".3gp"};
+        for (String e : ext) if (u.endsWith(e)) return true;
+        return false;
     }
 
     static String attr(String line, String key) {
@@ -289,11 +333,13 @@ public class VideoActivity extends Activity {
             if (!sheet.isEmpty()) {
                 try {
                     List<List<String>> rows = StoreActivity.csv(get(sheet, 2000000));
-                    if (!rows.isEmpty()) {
+                    int hi = StoreActivity.headerAt(rows, "nombre", "enlace");
+                    if (hi >= 0) {
                         Map<String, Integer> col = new HashMap<>();
-                        for (int i = 0; i < rows.get(0).size(); i++) col.put(StoreActivity.norm(rows.get(0).get(i)), i);
-                        if (col.containsKey("nombre") && col.containsKey("enlace") && !col.containsKey("paquete")) {      // con «paquete» es la Biblioteca: no existe la pestaña Videos
-                            for (int r = 1; r < rows.size(); r++) {
+                        for (int i = 0; i < rows.get(hi).size(); i++) col.put(StoreActivity.norm(rows.get(hi).get(i)), i);
+                        if (!col.containsKey("paquete")) {      // con «paquete» es la Biblioteca: no existe la pestaña Videos
+                            sheetRows = rows.size() - hi - 1;
+                            for (int r = hi + 1; r < rows.size(); r++) {
                                 List<String> row = rows.get(r);
                                 Item it = new Item();
                                 it.name = StoreActivity.cell(row, col, "nombre");
@@ -302,15 +348,20 @@ public class VideoActivity extends Activity {
                                 if (g.isEmpty()) g = StoreActivity.cell(row, col, "categoria");
                                 it.group = g.isEmpty() ? "Mi hoja" : g;
                                 if (it.name.isEmpty() || !(it.url.startsWith("http://") || it.url.startsWith("https://"))) continue;
-                                if (it.url.endsWith(".m3u") || it.url.endsWith(".m3u8")) {
-                                    // un enlace a una lista completa dentro de la hoja
-                                    try { res.addAll(parseM3u(get(it.url, 25000000), it.group, it.url)); continue; } catch (Exception ignored) { }
+                                if (!isMediaFile(it.url)) {
+                                    // un enlace a una lista completa (Pastebin, .m3u, etc.): se detecta por su contenido
+                                    try {
+                                        String body = get(it.url, 25000000);
+                                        if (body.contains("#EXTINF")) { List<Item> got = parseM3u(body, it.group, it.url); if (!(body.contains("#EXT-X-") && got.size() <= 1)) { res.addAll(got); continue; } }
+                                    } catch (Exception ignored) { }
                                 }
                                 res.add(it);
                             }
                         }
                     }
-                } catch (Exception ignored) { }              // la pestaña «Videos» es opcional
+                } catch (Exception e) { errs.append("Hoja Videos: ERROR ").append(e.getMessage()).append("  "); }
+                if (sheetRows >= 0) errs.append("Hoja Videos: ").append(sheetRows).append(" filas  ");
+                else if (errs.indexOf("Hoja Videos") < 0) errs.append("Hoja Videos: pestaña no encontrada  ");
             }
             h.post(() -> {
                 if (destroyed) return;
@@ -389,7 +440,12 @@ public class VideoActivity extends Activity {
     void play(Item it) {
         releasePlayer();
         try {
-            player = new ExoPlayer.Builder(this).build();
+            DefaultLoadControl lc = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(25000, 60000, 2500, 5000)     // más búfer: arranca con 2,5 s y mantiene hasta 60 s
+                .setTargetBufferBytes(48 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build();
+            player = new ExoPlayer.Builder(this).setLoadControl(lc).build();
             player.setVideoSurfaceView(surface);
             player.addListener(new Player.Listener() {
                 @Override public void onPlayerError(PlaybackException e) {
@@ -406,6 +462,7 @@ public class VideoActivity extends Activity {
             player.prepare();
             player.play();
             playing = true;
+            h.removeCallbacks(ticker); h.post(ticker);
             playerLayer.setVisibility(View.VISIBLE);
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             showOverlay(it.name, false);
@@ -420,11 +477,32 @@ public class VideoActivity extends Activity {
     void showOverlay(String msg, boolean persistent) {
         overlay.setText(msg);
         overlay.setVisibility(View.VISIBLE);
+        controls.setVisibility(View.VISIBLE);
+        updateBar();
         h.removeCallbacks(hideOverlay);
         if (!persistent) h.postDelayed(hideOverlay, 3500);
     }
 
+    static String clock(long ms) {
+        long s = Math.max(0, ms / 1000), hh = s / 3600, mm = (s % 3600) / 60, ss = s % 60;
+        return hh > 0 ? String.format(Locale.ROOT, "%d:%02d:%02d", hh, mm, ss) : String.format(Locale.ROOT, "%02d:%02d", mm, ss);
+    }
+
+    void updateBar() {
+        if (player == null || controls == null || controls.getVisibility() != View.VISIBLE) return;
+        long dur = player.getDuration(), pos = player.getCurrentPosition(), buf = player.getBufferedPosition();
+        if (dur == C.TIME_UNSET || dur <= 0 || player.isCurrentMediaItemLive()) {
+            timeText.setText("EN VIVO · " + clock(buf - pos > 0 ? buf - pos : 0) + " de búfer");
+            progress.played = 1f; progress.buffered = 1f;
+        } else {
+            timeText.setText(clock(pos) + " / " + clock(dur) + "   ·   cargado hasta " + clock(buf));
+            progress.played = Math.min(1f, pos / (float) dur); progress.buffered = Math.min(1f, buf / (float) dur);
+        }
+        progress.invalidate();
+    }
+
     void releasePlayer() {
+        h.removeCallbacks(ticker);
         if (player != null) { try { player.release(); } catch (Exception ignored) { } player = null; }
     }
 
@@ -448,6 +526,12 @@ public class VideoActivity extends Activity {
                     return true;
                 case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_MEDIA_REWIND:
                     if (player.isCurrentMediaItemSeekable() && !player.isCurrentMediaItemLive()) { player.seekTo(Math.max(0, player.getCurrentPosition() - 10000)); showOverlay("-10 s · " + title, false); }
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    if (player.isCurrentMediaItemSeekable() && !player.isCurrentMediaItemLive()) { player.seekTo(player.getCurrentPosition() + 60000); showOverlay("+1 min · " + title, false); }
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    if (player.isCurrentMediaItemSeekable() && !player.isCurrentMediaItemLive()) { player.seekTo(Math.max(0, player.getCurrentPosition() - 60000)); showOverlay("-1 min · " + title, false); }
                     return true;
                 default: showOverlay(title, false); return true;
             }

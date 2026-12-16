@@ -752,7 +752,7 @@ public class GamesActivity extends Activity {
         String u = StoreActivity.catalogUrl(in);
         String tail = "/export?format=csv";
         if (u.startsWith("https://docs.google.com/spreadsheets/d/") && u.endsWith(tail))
-            return u.substring(0, u.length() - tail.length()) + "/gviz/tq?tqx=out:csv&sheet=Juegos";
+            return u.substring(0, u.length() - tail.length()) + "/gviz/tq?tqx=out:csv&headers=1&sheet=Juegos";
         return u.equals("demo") ? "" : u;
     }
 
@@ -774,11 +774,12 @@ public class GamesActivity extends Activity {
                 }
                 List<List<String>> rows = StoreActivity.csv(bo.toString("UTF-8"));
                 if (rows.isEmpty()) throw new IOException("hoja vacía");
+                int hi = StoreActivity.headerAt(rows, "nombre", "sistema", "enlace");
+                if (hi < 0) throw new IOException("no se encontró la pestaña «Juegos» con las columnas nombre, sistema y enlace");
                 Map<String, Integer> col = new HashMap<>();
-                for (int i = 0; i < rows.get(0).size(); i++) col.put(StoreActivity.norm(rows.get(0).get(i)), i);
-                if (!col.containsKey("nombre") || !col.containsKey("sistema") || !col.containsKey("enlace")) throw new IOException("no se encontró la pestaña «Juegos» con las columnas nombre, sistema y enlace");
+                for (int i = 0; i < rows.get(hi).size(); i++) col.put(StoreActivity.norm(rows.get(hi).get(i)), i);
                 final List<SheetItem> res = new ArrayList<>();
-                for (int r = 1; r < rows.size(); r++) {
+                for (int r = hi + 1; r < rows.size(); r++) {
                     List<String> row = rows.get(r);
                     SheetItem it = new SheetItem();
                     it.name = StoreActivity.cell(row, col, "nombre");

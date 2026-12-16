@@ -248,6 +248,18 @@ public class StoreActivity extends Activity {
         return u;
     }
 
+    /** Fila de títulos: la 0, o la 1 si Google dejó la primera vacía (pestañas solo con texto). -1 si no hay. */
+    static int headerAt(List<List<String>> rows, String... need) {
+        for (int r = 0; r < Math.min(3, rows.size()); r++) {
+            Set<String> have = new HashSet<>();
+            for (String c : rows.get(r)) have.add(norm(c));
+            boolean ok = true;
+            for (String n : need) if (!have.contains(n)) ok = false;
+            if (ok) return r;
+        }
+        return -1;
+    }
+
     static void noCache(HttpURLConnection c) { c.setUseCaches(false); c.setRequestProperty("Cache-Control", "no-cache"); }
 
     String fetch(String u) throws IOException {
