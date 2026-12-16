@@ -638,15 +638,7 @@ public class MainActivity extends Activity {
     android.graphics.Bitmap wallBmp;
 
     android.graphics.drawable.Drawable makeBackdrop() {
-        String id = prefs.getString("theme", "midnight");
-        if (Themes.IMAGE.equals(id)) {
-            if (wallBmp == null) {
-                File f = new File(getFilesDir(), "wallpaper.jpg");
-                if (f.exists()) wallBmp = BitmapFactory.decodeFile(f.getAbsolutePath());
-            }
-            if (wallBmp != null) return new Themes.Backdrop(Themes.ALL[0], wallBmp);
-        }
-        return new Themes.Backdrop(Themes.byId(id), null);
+        return Themes.make(getFilesDir(), prefs, wallBmp);
     }
 
     void applyTheme() {
@@ -662,6 +654,13 @@ public class MainActivity extends Activity {
             names.add((t.id.equals(cur) ? "✓ " : "   ") + t.name);
             acts.add(() -> { prefs.edit().putString("theme", t.id).apply(); applyTheme(); });
         }
+        for (final String[] sc : Themes.SCENES) {
+            names.add((sc[0].equals(cur) || ("ocean".equals(cur) && sc[0].equals("ocean_night")) ? "✓ " : "   ") + sc[1]);
+            acts.add(() -> { prefs.edit().putString("theme", sc[0]).apply(); applyTheme(); });
+        }
+        final boolean an = prefs.getBoolean("anim", true);
+        names.add("   Animaciones: " + (an ? "ACTIVADAS" : "estáticas (ahorra recursos)"));
+        acts.add(() -> { prefs.edit().putBoolean("anim", !an).apply(); applyTheme(); themeMenu(); });
         final boolean hasImg = new File(getFilesDir(), "wallpaper.jpg").exists();
         names.add((Themes.IMAGE.equals(cur) ? "✓ " : "   ") + "Imagen propia…");
         acts.add(() -> pickWallpaper());
