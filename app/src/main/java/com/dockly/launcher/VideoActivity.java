@@ -86,6 +86,7 @@ public class VideoActivity extends Activity {
     volatile boolean destroyed;
     volatile int valGen; String baseStatus = "";
     View bodyView, topBar;
+    int lastListIdx = 0, visTotal = 0;
     Bar valBar; TextView cancelPill; volatile Set<String> currentDead = new HashSet<>();
     static final Map<String, long[]> probed = new java.util.concurrent.ConcurrentHashMap<>();      // url -> {hora, 1 viva / 0 caída}
     boolean playing;
@@ -692,16 +693,68 @@ public class VideoActivity extends Activity {
         });
         tv.setOnClickListener(v -> { if (list.getChildCount() > 0) list.getChildAt(0).requestFocus(); });
         tv.setOnLongClickListener(v -> { groupMenu(id); return true; });
+        tv.setOnKeyListener(this::navGroup);
         groupCol.addView(tv, new LinearLayout.LayoutParams(-1, -2));
     }
 
     void select(String id) {
-        cur = id; shown = 80;
+        cur = id; shown = 80; lastListIdx = 0;
         for (int i = 0; i < groupCol.getChildCount(); i++) {
             View v = groupCol.getChildAt(i);
             if (!v.hasFocus()) v.setBackground(id.equals(v.getTag()) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
         }
         fillList();
+    }
+
+    // ---------- navegación con el mando: dos columnas independientes que dan la vuelta ----------
+    void focusGroup() {
+        for (int i = 0; i < groupCol.getChildCount(); i++) {
+            View v = groupCol.getChildAt(i);
+            if (cur.equals(v.getTag())) { v.requestFocus(); return; }
+        }
+        if (groupCol.getChildCount() > 0) groupCol.getChildAt(0).requestFocus();
+    }
+
+    void focusList() {
+        int n = list.getChildCount();
+        if (n > 0) list.getChildAt(Math.max(0, Math.min(lastListIdx, n - 1))).requestFocus();
+    }
+
+    boolean navGroup(View v, int code, KeyEvent ev) {
+        if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+        int n = groupCol.getChildCount(), i = groupCol.indexOfChild(v);
+        if (code == KeyEvent.KEYCODE_DPAD_DOWN && i == n - 1) { groupCol.getChildAt(0).requestFocus(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_UP && i == 0) { groupCol.getChildAt(n - 1).requestFocus(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { focusList(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT) return true;
+        return false;
+    }
+
+    boolean navList(View v, int code, KeyEvent ev) {
+        if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+        int n = list.getChildCount(), i = list.indexOfChild(v);
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT) { focusGroup(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+        if (code == KeyEvent.KEYCODE_DPAD_DOWN && i == n - 1) { lastListIdx = 0; list.getChildAt(0).requestFocus(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_UP && i == 0) {
+            if (shown < visTotal) { shown = visTotal; fillList(); n = list.getChildCount(); }        // muestra todo para llegar al último canal
+            if (n > 0) list.getChildAt(n - 1).requestFocus();
+            return true;
+        }
+        return false;
+    }
+
+    /** Iconos de la lista principal: solo los cercanos al cursor. */
+    void ensureListLogos(int center) {
+        if (!tv) return;
+        int from = Math.max(0, center - 12), to = Math.min(list.getChildCount(), center + 30);
+        for (int k = from; k < to; k++) {
+            View v = list.getChildAt(k);
+            if (!(v instanceof LinearLayout) || !(v.getTag() instanceof Item)) continue;
+            ImageView iv = (ImageView) ((LinearLayout) v).getChildAt(1);
+            Item it = (Item) v.getTag();
+            if (iv.getTag() == null && it.logo != null && !it.logo.isEmpty()) loadLogo(it.logo, iv);
+        }
     }
 
     List<Item> visible() {
@@ -798,6 +851,7 @@ public class VideoActivity extends Activity {
     void fillList() {
         list.removeAllViews();
         final List<Item> l = visible();
+        visTotal = l.size();
         if (l.isEmpty()) {
             TextView t = text(tv
                 ? "No hay canales todavía.\n\n• «+ Lista»: añade el enlace de tu lista M3U o M3U8 (por ejemplo, de Pastebin).\n• O crea en tu hoja (la de la Biblioteca) una pestaña «Canales» con las columnas nombre, enlace, grupo y logo.\n\nEn la lista: OK reproduce y una pulsación larga permite marcar favorito u ocultar un canal (o un grupo entero desde la columna de la izquierda).\nDockly no incluye listas: usa solo contenido que tengas derecho a ver."
@@ -821,13 +875,17 @@ public class VideoActivity extends Activity {
                 LinearLayout.LayoutParams lg = new LinearLayout.LayoutParams(dp(48), dp(32));
                 lg.setMargins(0, 0, dp(14), 0);
                 row.addView(logo, lg);
-                if (it.logo != null && !it.logo.isEmpty()) loadLogo(it.logo, logo);
             }
             TextView nm = text((tv && favs.contains(it.url) ? "★ " : "") + it.name, 17, Color.WHITE, true);
             nm.setSingleLine(true); nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
             row.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
+            row.setTag(it);
             row.setFocusable(true); row.setClickable(true); row.setDefaultFocusHighlightEnabled(false);
-            row.setOnFocusChangeListener((v, f) -> v.setBackground(f ? glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null));
+            row.setOnFocusChangeListener((v, f) -> {
+                v.setBackground(f ? glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null);
+                if (f) { lastListIdx = idx; ensureListLogos(idx); }
+            });
+            row.setOnKeyListener(this::navList);
             row.setOnClickListener(v -> play(l, idx));
             row.setOnLongClickListener(v -> { itemMenu(it); return true; });
             list.addView(row, new LinearLayout.LayoutParams(-1, -2));
@@ -837,8 +895,10 @@ public class VideoActivity extends Activity {
             TextView more = pill("Mostrar más (" + rest + ")", () -> { shown += 80; fillList(); });
             LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, -2);
             mp.setMargins(0, dp(8), 0, 0);
+            more.setOnKeyListener(this::navList);
             list.addView(more, mp);
         }
+        ensureListLogos(0);
     }
 
     // ---------- reproducción ----------
