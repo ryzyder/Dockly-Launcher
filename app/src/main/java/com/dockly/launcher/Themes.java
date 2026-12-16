@@ -23,13 +23,13 @@ final class Themes {
 
     // glows: {x, y, radio} relativos al ancho
     static final Theme[] ALL = {
-        new Theme("midnight", "Medianoche (por defecto)", new int[]{0xFF070A14, 0xFF0B1B33, 0xFF04070D},
+        new Theme("midnight", Tr.t("Medianoche (por defecto)"), new int[]{0xFF070A14, 0xFF0B1B33, 0xFF04070D},
             new float[][]{{0.20f, 0.30f, 0.45f}, {0.85f, 0.40f, 0.40f}, {0.55f, 0.55f, 0.40f}},
             new int[]{0x553BA0C8, 0x44285AC8, 0x33C86A28}),
-        new Theme("graphite", "Grafito", new int[]{0xFF0A0A0A, 0xFF171717, 0xFF050505},
+        new Theme("graphite", Tr.t("Grafito"), new int[]{0xFF0A0A0A, 0xFF171717, 0xFF050505},
             new float[][]{{0.30f, 0.30f, 0.50f}, {0.80f, 0.60f, 0.40f}},
             new int[]{0x20FFFFFF, 0x14FFFFFF}),
-        new Theme("black", "Negro puro", new int[]{0xFF000000, 0xFF000000, 0xFF000000},
+        new Theme("black", Tr.t("Negro puro"), new int[]{0xFF000000, 0xFF000000, 0xFF000000},
             new float[][]{}, new int[]{}),
     };
 
@@ -37,10 +37,10 @@ final class Themes {
 
     /** Escenas animadas: id, nombre. */
     static final String[][] SCENES = {
-        {"sunset", "Atardecer (animado)"},
-        {"aurora", "Aurora boreal (animado)"},
-        {"ocean_night", "Océano: noche con luna (animado)"},
-        {"ocean_beach", "Océano: playa (animado)"},
+        {"sunset", Tr.t("Atardecer (animado)")},
+        {"aurora", Tr.t("Aurora boreal (animado)")},
+        {"ocean_night", Tr.t("Océano: noche con luna (animado)")},
+        {"ocean_beach", Tr.t("Océano: playa (animado)")},
     };
 
     static boolean isScene(String id) {

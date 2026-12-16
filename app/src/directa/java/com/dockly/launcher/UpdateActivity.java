@@ -49,7 +49,7 @@ public class UpdateActivity extends Activity {
                 if (conf != null) { conf.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(conf); }
             } else if (st != PackageInstaller.STATUS_SUCCESS) {
                 String m = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-                Toast.makeText(UpdateActivity.this, "No se pudo actualizar: " + (m == null ? "error " + st : m), Toast.LENGTH_LONG).show();
+                Toast.makeText(UpdateActivity.this, Tr.t("No se pudo actualizar: ") + (m == null ? Tr.t("error ") + st : m), Toast.LENGTH_LONG).show();
                 finish();
             }
         }
@@ -74,11 +74,11 @@ public class UpdateActivity extends Activity {
 
     void message(String title, String msg) {
         new AlertDialog.Builder(this).setTitle(title).setMessage(msg)
-            .setPositiveButton("Cerrar", (d, w) -> finish()).setOnCancelListener(d -> finish()).show();
+            .setPositiveButton(Tr.t("Cerrar"), (d, w) -> finish()).setOnCancelListener(d -> finish()).show();
     }
 
     void check() {
-        progress = new AlertDialog.Builder(this).setTitle("Actualizaciones").setMessage("Buscando…")
+        progress = new AlertDialog.Builder(this).setTitle(Tr.t("Actualizaciones")).setMessage(Tr.t("Buscando…"))
             .setOnCancelListener(d -> finish()).create();
         progress.show();
         new Thread(() -> {
@@ -97,28 +97,28 @@ public class UpdateActivity extends Activity {
                 final String cur = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
                 h.post(() -> {
                     progress.dismiss();
-                    if (fu == null) message("Actualizaciones", "La última versión no incluye un APK.");
-                    else if (!newer(tag, cur)) message("Actualizaciones", "Ya tienes la última versión (" + cur + ").");
+                    if (fu == null) message(Tr.t("Actualizaciones"), Tr.t("La última versión no incluye un APK."));
+                    else if (!newer(tag, cur)) message(Tr.t("Actualizaciones"), Tr.t("Ya tienes la última versión (") + cur + ").");
                     else offer(tag, cur, notes, fu, fs);
                 });
             } catch (final Exception e) {
-                h.post(() -> { progress.dismiss(); message("No se pudo comprobar", String.valueOf(e.getMessage())); });
+                h.post(() -> { progress.dismiss(); message(Tr.t("No se pudo comprobar"), String.valueOf(e.getMessage())); });
             }
         }).start();
     }
 
     void offer(final String tag, String cur, String notes, final String url, final String sha) {
         String n = notes.length() > 400 ? notes.substring(0, 400) + "…" : notes;
-        new AlertDialog.Builder(this).setTitle("Nueva versión " + tag)
-            .setMessage("Instalada: " + cur + (n.isEmpty() ? "" : "\n\n" + n))
-            .setPositiveButton("Actualizar", (d, w) -> {
+        new AlertDialog.Builder(this).setTitle(Tr.t("Nueva versión ") + tag)
+            .setMessage(Tr.t("Instalada: ") + cur + (n.isEmpty() ? "" : "\n\n" + n))
+            .setPositiveButton(Tr.t("Actualizar "), (d, w) -> {
                 if (!getPackageManager().canRequestPackageInstalls()) {
-                    Toast.makeText(this, "Permite instalar apps desde «Dockly Launcher» y vuelve a intentarlo", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, Tr.t("Permite instalar apps desde «Dockly Launcher» y vuelve a intentarlo"), Toast.LENGTH_LONG).show();
                     startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
                     finish();
                 } else download(url, sha);
             })
-            .setNegativeButton("Ahora no", (d, w) -> finish()).setOnCancelListener(d -> finish()).show();
+            .setNegativeButton(Tr.t("Ahora no"), (d, w) -> finish()).setOnCancelListener(d -> finish()).show();
     }
 
     static boolean newer(String tag, String cur) {
@@ -138,10 +138,10 @@ public class UpdateActivity extends Activity {
     }
 
     void download(final String url, final String sha) {
-        if (!url.startsWith("https://github.com/")) { message("Actualizaciones", "Origen no permitido."); return; }
+        if (!url.startsWith("https://github.com/")) { message(Tr.t("Actualizaciones"), Tr.t("Origen no permitido.")); return; }
         cancelled = false;
-        progress = new AlertDialog.Builder(this).setTitle("Actualizando").setMessage("Descargando…")
-            .setNegativeButton("Cancelar", (d, w) -> { cancelled = true; finish(); }).setCancelable(false).create();
+        progress = new AlertDialog.Builder(this).setTitle(Tr.t("Actualizando")).setMessage(Tr.t("Descargando…"))
+            .setNegativeButton(Tr.t("Cancelar"), (d, w) -> { cancelled = true; finish(); }).setCancelable(false).create();
         progress.show();
         new Thread(() -> {
             File out = new File(getCacheDir(), "self_update.apk");
@@ -157,20 +157,20 @@ public class UpdateActivity extends Activity {
                         if (cancelled) throw new IOException("cancelado");
                         fo.write(buf, 0, n); md.update(buf, 0, n); got += n;
                         int pct = total > 0 ? (int) (got * 100 / total) : -1;
-                        if (pct != last) { last = pct; final String m = pct >= 0 ? "Descargando… " + pct + " %" : "Descargando…"; h.post(() -> progress.setMessage(m)); }
+                        if (pct != last) { last = pct; final String m = pct >= 0 ? Tr.t("Descargando… ") + pct + " %" : Tr.t("Descargando…"); h.post(() -> progress.setMessage(m)); }
                     }
                 }
                 StringBuilder hex = new StringBuilder();
                 for (byte x : md.digest()) hex.append(String.format("%02x", x));
-                if (!sha.isEmpty() && !hex.toString().equalsIgnoreCase(sha)) { out.delete(); throw new IOException("el hash SHA-256 no coincide: archivo rechazado"); }
+                if (!sha.isEmpty() && !hex.toString().equalsIgnoreCase(sha)) { out.delete(); throw new IOException(Tr.t("el hash SHA-256 no coincide: archivo rechazado")); }
                 try (InputStream chk = new FileInputStream(out)) {
-                    if (chk.read() != 'P' || chk.read() != 'K') { out.delete(); throw new IOException("el archivo descargado no es un APK"); }
+                    if (chk.read() != 'P' || chk.read() != 'K') { out.delete(); throw new IOException(Tr.t("el archivo descargado no es un APK")); }
                 }
-                h.post(() -> progress.setMessage("Instalando…"));
+                h.post(() -> progress.setMessage(Tr.t("Instalando…")));
                 install(out);
             } catch (final Exception e) {
                 out.delete();
-                h.post(() -> { progress.dismiss(); if (!cancelled) message("No se pudo descargar", String.valueOf(e.getMessage())); });
+                h.post(() -> { progress.dismiss(); if (!cancelled) message(Tr.t("No se pudo descargar"), String.valueOf(e.getMessage())); });
             }
         }).start();
     }

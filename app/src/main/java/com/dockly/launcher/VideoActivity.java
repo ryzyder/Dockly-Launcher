@@ -132,7 +132,7 @@ public class VideoActivity extends Activity {
         root.setClipChildren(false);
         root.setBackground(Themes.make(getFilesDir(), prefs, null));
 
-        TextView title = text(tv ? "TV" : "Video", 26, Color.WHITE, true);
+        TextView title = text(tv ? "TV" : Tr.t("Video"), 26, Color.WHITE, true);
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         tp.setMargins(dp(56), dp(24), 0, 0);
         root.addView(title, tp);
@@ -150,14 +150,14 @@ public class VideoActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setClipChildren(false); bar.setClipToPadding(false);
         bar.setPadding(dp(12), dp(10), dp(12), dp(10));
-        bar.addView(pill(tv ? "+ Lista" : "+ Video", this::addListDialog));
+        bar.addView(pill(tv ? Tr.t("+ Lista") : Tr.t("+ Video"), this::addListDialog));
         bar.addView(space());
-        bar.addView(pill(tv ? "Mis listas" : "Mis videos", this::manageLists));
+        bar.addView(pill(tv ? Tr.t("Mis listas") : Tr.t("Mis videos"), this::manageLists));
         bar.addView(space());
-        bar.addView(pill("Actualizar", this::reload));
+        bar.addView(pill(Tr.t("Actualizar"), this::reload));
         bar.addView(space());
-        bar.addView(pill("Validar", () -> validate(true)));
-        cancelPill = pill("Cancelar", this::cancelValidation);
+        bar.addView(pill(Tr.t("Validar"), () -> validate(true)));
+        cancelPill = pill(Tr.t("Cancelar"), this::cancelValidation);
         cancelPill.setVisibility(View.GONE);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
         clp.setMargins(dp(10), 0, 0, 0);
@@ -259,33 +259,33 @@ public class VideoActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), 0);
-        final EditText name = new EditText(this); name.setSingleLine(true); name.setHint("Nombre (opcional)");
-        final EditText url = new EditText(this); url.setSingleLine(true); url.setHint(tv ? "Enlace de la lista de canales (.m3u o .m3u8)" : "Enlace del video (o de una lista)");
+        final EditText name = new EditText(this); name.setSingleLine(true); name.setHint(Tr.t("Nombre (opcional)"));
+        final EditText url = new EditText(this); url.setSingleLine(true); url.setHint(tv ? Tr.t("Enlace de la lista de canales (.m3u o .m3u8)") : Tr.t("Enlace del video (o de una lista)"));
         box.addView(name); box.addView(url);
-        new AlertDialog.Builder(this).setTitle(tv ? "Añadir lista de canales" : "Añadir video").setView(box)
-            .setPositiveButton("Añadir", (dlg, w) -> {
+        new AlertDialog.Builder(this).setTitle(tv ? Tr.t("Añadir lista de canales") : Tr.t("Añadir video")).setView(box)
+            .setPositiveButton(Tr.t("Añadir"), (dlg, w) -> {
                 String u = url.getText().toString().trim();
-                if (!u.startsWith("http://") && !u.startsWith("https://")) { Toast.makeText(this, "El enlace debe empezar por http:// o https://", Toast.LENGTH_LONG).show(); return; }
+                if (!u.startsWith("http://") && !u.startsWith("https://")) { Toast.makeText(this, Tr.t("El enlace debe empezar por http:// o https://"), Toast.LENGTH_LONG).show(); return; }
                 String n = name.getText().toString().trim().replace("|", " ");
-                if (n.isEmpty()) n = (tv ? "Lista " : "Video ") + (savedLists().size() + 1);
+                if (n.isEmpty()) n = (tv ? Tr.t("Lista ") : Tr.t("Video ")) + (savedLists().size() + 1);
                 Set<String> s = new HashSet<>(prefs.getStringSet(listKey(), new HashSet<String>()));
                 s.add(n + "|" + u);
                 prefs.edit().putStringSet(listKey(), s).apply();
                 reload();
-            }).setNegativeButton("Cancelar", null).show();
+            }).setNegativeButton(Tr.t("Cancelar"), null).show();
     }
 
     void manageLists() {
         final List<String[]> ls = savedLists();
-        if (ls.isEmpty()) { Toast.makeText(this, tv ? "Aún no has añadido listas. Usa «+ Lista»." : "Aún no has añadido videos. Usa «+ Video».", Toast.LENGTH_LONG).show(); return; }
+        if (ls.isEmpty()) { Toast.makeText(this, tv ? Tr.t("Aún no has añadido listas. Usa «+ Lista».") : Tr.t("Aún no has añadido videos. Usa «+ Video»."), Toast.LENGTH_LONG).show(); return; }
         String[] names = new String[ls.size()];
-        for (int i = 0; i < names.length; i++) names[i] = ls.get(i)[0] + "  (quitar)";
-        new AlertDialog.Builder(this).setTitle(tv ? "Mis listas" : "Mis videos").setItems(names, (dlg, w) -> {
+        for (int i = 0; i < names.length; i++) names[i] = ls.get(i)[0] + Tr.t("  (quitar)");
+        new AlertDialog.Builder(this).setTitle(tv ? Tr.t("Mis listas") : Tr.t("Mis videos")).setItems(names, (dlg, w) -> {
             Set<String> s = new HashSet<>(prefs.getStringSet(listKey(), new HashSet<String>()));
             s.remove(ls.get(w)[0] + "|" + ls.get(w)[1]);
             prefs.edit().putStringSet(listKey(), s).apply();
             reload();
-        }).setNegativeButton("Cerrar", null).show();
+        }).setNegativeButton(Tr.t("Cerrar"), null).show();
     }
 
     // ---------- carga ----------
@@ -294,7 +294,7 @@ public class VideoActivity extends Activity {
         String u = StoreActivity.catalogUrl(prefs.getString("catalogUrl", ""));
         String tail = "/export?format=csv";
         if (u.startsWith("https://docs.google.com/spreadsheets/d/") && u.endsWith(tail))
-            return u.substring(0, u.length() - tail.length()) + "/gviz/tq?tqx=out:csv&headers=1&sheet=" + (tv ? "Canales" : "Videos");
+            return u.substring(0, u.length() - tail.length()) + "/gviz/tq?tqx=out:csv&headers=1&sheet=" + (tv ? Tr.t("Canales") : Tr.t("Videos"));
         return "";
     }
 
@@ -305,11 +305,11 @@ public class VideoActivity extends Activity {
         c.setConnectTimeout(15000); c.setReadTimeout(25000); c.setInstanceFollowRedirects(true);
         if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
         String ct = c.getContentType() == null ? "" : c.getContentType().toLowerCase(Locale.ROOT);
-        if (ct.startsWith("video/") || ct.startsWith("audio/")) throw new IOException("es un video, no una lista");
+        if (ct.startsWith("video/") || ct.startsWith("audio/")) throw new IOException(Tr.t("es un video, no una lista"));
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
         try (InputStream in = c.getInputStream()) {
             byte[] buf = new byte[16384]; int n;
-            while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); if (bo.size() > cap) throw new IOException("lista demasiado grande"); }
+            while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); if (bo.size() > cap) throw new IOException(Tr.t("lista demasiado grande")); }
         }
         return bo.toString("UTF-8");
     }
@@ -371,7 +371,7 @@ public class VideoActivity extends Activity {
             if (code >= 300 && code < 400) {
                 String loc = c.getHeaderField("Location");
                 c.disconnect();
-                if (loc == null) throw new IOException("redirección sin destino");
+                if (loc == null) throw new IOException(Tr.t("redirección sin destino"));
                 u = new URL(new URL(u), loc).toString();
                 continue;
             }
@@ -390,7 +390,7 @@ public class VideoActivity extends Activity {
             c.disconnect();
             return r;
         }
-        throw new IOException("demasiadas redirecciones");
+        throw new IOException(Tr.t("demasiadas redirecciones"));
     }
 
     /** Comprobación real: lista (y su primer tramo de video) o los primeros bytes del flujo; descarta páginas de error. */
@@ -451,7 +451,7 @@ public class VideoActivity extends Activity {
         int did = Math.max(1, n - already);
         long left = el * (total - n) / did / 1000;
         String eta = n <= already ? "calculando…" : (left >= 90 ? "~" + (left / 60) + " min" : left + " s");
-        status.setText("Validando " + n + " de " + total + " (" + Math.round(frac * 100) + " %) · " + deadN + " caídos · quedan " + eta);
+        status.setText(Tr.t("Validando ") + n + Tr.t(" de ") + total + " (" + Math.round(frac * 100) + " %) · " + deadN + Tr.t(" caídos · quedan ") + eta);
         valBar.played = frac; valBar.buffered = frac; valBar.invalidate();
     }
 
@@ -462,7 +462,7 @@ public class VideoActivity extends Activity {
         showProgress(false);
         int before = items.size();
         removeDead(new HashSet<>(currentDead));
-        status.setText(baseStatus + " · Validación cancelada: " + (before - items.size()) + " caídos quitados (lo comprobado se guardó)");
+        status.setText(baseStatus + Tr.t(" · Validación cancelada: ") + (before - items.size()) + Tr.t(" caídos quitados (lo comprobado se guardó)"));
     }
 
     /** Quita los enlaces que no responden. Lo ya comprobado en las últimas 24 h se aplica al instante; force = volver a comprobar todo. */
@@ -486,7 +486,7 @@ public class VideoActivity extends Activity {
         currentDead = dead;
         removeDead(new HashSet<>(dead));                              // lo ya sabido se quita al momento
         if (todo.isEmpty()) {
-            status.setText(base + " · " + (before - items.size()) + " caídos quitados (resultado guardado, sin comprobar de nuevo)");
+            status.setText(base + " · " + (before - items.size()) + Tr.t(" caídos quitados (resultado guardado, sin comprobar de nuevo)"));
             return;
         }
         final long t0 = System.currentTimeMillis();
@@ -510,7 +510,7 @@ public class VideoActivity extends Activity {
                 if (gen != valGen || destroyed) return;
                 showProgress(false);
                 removeDead(new HashSet<>(dead));
-                status.setText(base + " · " + (before - items.size()) + " caídos quitados de " + total + " (" + already + " ya estaban comprobados)");
+                status.setText(base + " · " + (before - items.size()) + Tr.t(" caídos quitados de ") + total + " (" + already + Tr.t(" ya estaban comprobados)"));
             });
         }).start();
     }
@@ -587,7 +587,7 @@ public class VideoActivity extends Activity {
                 List<Item> got = parseM3u(body, group, url);
                 if (!(body.contains("#EXT-X-") && got.size() <= 1)) return got;
             } else if (body != null && strict && !body.contains("#EXT-X-")) {
-                throw new IOException("no parece una lista M3U");
+                throw new IOException(Tr.t("no parece una lista M3U"));
             }
         }
         List<Item> one = new ArrayList<>();
@@ -599,19 +599,19 @@ public class VideoActivity extends Activity {
     void reload() {
         valGen++;
         showProgress(false);
-        status.setText(tv ? "Cargando canales…" : "Cargando videos…");
+        status.setText(tv ? Tr.t("Cargando canales…") : Tr.t("Cargando videos…"));
         final List<String[]> ls = savedLists();
         final String sheet = sheetUrl();
-        final String tab = tv ? "Canales" : "Videos";
+        final String tab = tv ? Tr.t("Canales") : Tr.t("Videos");
         new Thread(() -> {
             final List<Item> res = new ArrayList<>();
             final StringBuilder errs = new StringBuilder();
             sheetRows = -1;
             for (String[] l : ls) {
                 try {
-                    List<Item> got = resolve(l[0], l[1], tv ? l[0] : "Mis videos", "", tv);
+                    List<Item> got = resolve(l[0], l[1], tv ? l[0] : Tr.t("Mis videos"), "", tv);
                     res.addAll(got);
-                    errs.append(l[0]).append(": ").append(got.size()).append(tv ? " canales  " : " videos  ");
+                    errs.append(l[0]).append(": ").append(got.size()).append(tv ? Tr.t(" canales  ") : Tr.t(" videos  "));
                 } catch (Exception e) { errs.append(l[0]).append(": ERROR ").append(e.getClass().getSimpleName()).append(" ").append(e.getMessage()).append("  "); }
             }
             if (!sheet.isEmpty()) {
@@ -628,15 +628,15 @@ public class VideoActivity extends Activity {
                                 String nm = StoreActivity.cell(row, col, "nombre"), u = StoreActivity.cell(row, col, "enlace");
                                 String g = StoreActivity.cell(row, col, "grupo");
                                 if (g.isEmpty()) g = StoreActivity.cell(row, col, "categoria");
-                                if (g.isEmpty()) g = tv ? "Mi hoja" : "Mis videos";
+                                if (g.isEmpty()) g = tv ? Tr.t("Mi hoja") : Tr.t("Mis videos");
                                 if (nm.isEmpty() || !(u.startsWith("http://") || u.startsWith("https://"))) continue;
                                 try { res.addAll(resolve(nm, u, g, StoreActivity.cell(row, col, "logo"), false)); } catch (Exception ignored) { }
                             }
                         }
                     }
-                } catch (Exception e) { errs.append("Hoja ").append(tab).append(": ERROR ").append(e.getMessage()).append("  "); }
-                if (sheetRows >= 0) errs.append("Hoja ").append(tab).append(": ").append(sheetRows).append(" filas  ");
-                else if (errs.indexOf("Hoja " + tab) < 0) errs.append("Hoja ").append(tab).append(": pestaña no encontrada  ");
+                } catch (Exception e) { errs.append(Tr.t("Hoja ")).append(tab).append(": ERROR ").append(e.getMessage()).append("  "); }
+                if (sheetRows >= 0) errs.append(Tr.t("Hoja ")).append(tab).append(": ").append(sheetRows).append(Tr.t(" filas  "));
+                else if (errs.indexOf(Tr.t("Hoja ") + tab) < 0) errs.append(Tr.t("Hoja ")).append(tab).append(Tr.t(": pestaña no encontrada  "));
             }
             final int before = res.size();
             if (prefs.getBoolean("dedupe", true)) {                // filtro global: un mismo enlace solo una vez
@@ -652,7 +652,7 @@ public class VideoActivity extends Activity {
                 cur = "all";
                 refreshGroups();
                 select("all");
-                baseStatus = items.isEmpty() ? (errs.length() > 0 ? "Sin elementos · " + errs : (tv ? "Sin listas todavía" : "Sin videos todavía")) : items.size() + (tv ? " canales · " : " videos · ") + (removed > 0 ? removed + " repetidos quitados · " : "") + errs;
+                baseStatus = items.isEmpty() ? (errs.length() > 0 ? Tr.t("Sin elementos · ") + errs : (tv ? Tr.t("Sin listas todavía") : Tr.t("Sin videos todavía"))) : items.size() + (tv ? Tr.t(" canales · ") : Tr.t(" videos · ")) + (removed > 0 ? removed + Tr.t(" repetidos quitados · ") : "") + errs;
                 status.setText(baseStatus);
                 if (prefs.getBoolean("validate", false) && !items.isEmpty()) validate(false);
             });
@@ -677,10 +677,10 @@ public class VideoActivity extends Activity {
             cnt.put(it.group, cnt.containsKey(it.group) ? cnt.get(it.group) + 1 : 1);
             if (favs.contains(it.url)) nf++;
         }
-        addGroupRow("all", "Todos (" + nv + ")");
-        if (tv && nf > 0) addGroupRow("fav", "★ Favoritos (" + nf + ")");
+        addGroupRow("all", Tr.t("Todos (") + nv + ")");
+        if (tv && nf > 0) addGroupRow("fav", Tr.t("★ Favoritos (") + nf + ")");
         for (Map.Entry<String, Integer> e : cnt.entrySet()) addGroupRow(e.getKey(), e.getKey() + " (" + e.getValue() + ")");
-        if (nh > 0) addGroupRow("hid", "Ocultos (" + nh + ")");
+        if (nh > 0) addGroupRow("hid", Tr.t("Ocultos (") + nh + ")");
     }
 
     void addGroupRow(final String id, String label) {
@@ -782,18 +782,18 @@ public class VideoActivity extends Activity {
     void itemMenu(final Item it) {
         final List<String> names = new ArrayList<>(); final List<Runnable> acts = new ArrayList<>();
         if (isHidden(it)) {
-            names.add("Mostrar de nuevo");
+            names.add(Tr.t("Mostrar de nuevo"));
             acts.add(() -> {
                 hiddenUrls.remove(it.url);
-                if (hiddenGroups.remove(it.group)) Toast.makeText(this, "Grupo «" + it.group + "» mostrado de nuevo", Toast.LENGTH_SHORT).show();
+                if (hiddenGroups.remove(it.group)) Toast.makeText(this, Tr.t("Grupo «") + it.group + Tr.t("» mostrado de nuevo"), Toast.LENGTH_SHORT).show();
                 afterHideChange();
             });
         } else {
-            if (tv) { names.add(favs.contains(it.url) ? "Quitar de favoritos" : "★ Añadir a favoritos"); acts.add(() -> toggleFav(it)); }
-            names.add(tv ? "Ocultar este canal" : "Ocultar este video");
-            acts.add(() -> { hiddenUrls.add(it.url); Toast.makeText(this, "Oculto. Lo encuentras en «Ocultos»", Toast.LENGTH_SHORT).show(); afterHideChange(); });
+            if (tv) { names.add(favs.contains(it.url) ? Tr.t("Quitar de favoritos") : Tr.t("★ Añadir a favoritos")); acts.add(() -> toggleFav(it)); }
+            names.add(tv ? Tr.t("Ocultar este canal") : Tr.t("Ocultar este video"));
+            acts.add(() -> { hiddenUrls.add(it.url); Toast.makeText(this, Tr.t("Oculto. Lo encuentras en «Ocultos»"), Toast.LENGTH_SHORT).show(); afterHideChange(); });
         }
-        names.add("Cancelar"); acts.add(() -> { });
+        names.add(Tr.t("Cancelar")); acts.add(() -> { });
         new AlertDialog.Builder(this).setTitle(it.name).setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
     }
 
@@ -802,20 +802,20 @@ public class VideoActivity extends Activity {
         if ("all".equals(id) || "fav".equals(id)) return;
         final List<String> names = new ArrayList<>(); final List<Runnable> acts = new ArrayList<>();
         if ("hid".equals(id)) {
-            names.add("Mostrar todos los ocultos");
+            names.add(Tr.t("Mostrar todos los ocultos"));
             acts.add(() -> { hiddenUrls.clear(); hiddenGroups.clear(); afterHideChange(); });
         } else {
-            names.add("Ocultar el grupo «" + id + "»");
-            acts.add(() -> { hiddenGroups.add(id); Toast.makeText(this, "Grupo oculto. Lo encuentras en «Ocultos»", Toast.LENGTH_SHORT).show(); afterHideChange(); });
+            names.add(Tr.t("Ocultar el grupo «") + id + "»");
+            acts.add(() -> { hiddenGroups.add(id); Toast.makeText(this, Tr.t("Grupo oculto. Lo encuentras en «Ocultos»"), Toast.LENGTH_SHORT).show(); afterHideChange(); });
         }
-        names.add("Cancelar"); acts.add(() -> { });
-        new AlertDialog.Builder(this).setTitle("hid".equals(id) ? "Ocultos" : id).setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
+        names.add(Tr.t("Cancelar")); acts.add(() -> { });
+        new AlertDialog.Builder(this).setTitle("hid".equals(id) ? Tr.t("Ocultos") : id).setItems(names.toArray(new String[0]), (dlg, w) -> acts.get(w).run()).show();
     }
 
     void toggleFav(Item it) {
         if (!favs.remove(it.url)) favs.add(it.url);
         prefs.edit().putStringSet("tvFav", new HashSet<>(favs)).apply();
-        Toast.makeText(this, favs.contains(it.url) ? "Añadido a favoritos" : "Quitado de favoritos", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, favs.contains(it.url) ? Tr.t("Añadido a favoritos") : Tr.t("Quitado de favoritos"), Toast.LENGTH_SHORT).show();
         refreshGroups();
         if ("fav".equals(cur) && visible().isEmpty()) cur = "all";
         select(cur);
@@ -856,8 +856,8 @@ public class VideoActivity extends Activity {
         visTotal = l.size();
         if (l.isEmpty()) {
             TextView t = text(tv
-                ? "No hay canales todavía.\n\n• «+ Lista»: añade el enlace de tu lista M3U o M3U8 (por ejemplo, de Pastebin).\n• O crea en tu hoja (la de la Biblioteca) una pestaña «Canales» con las columnas nombre, enlace, grupo y logo.\n\nEn la lista: OK reproduce y una pulsación larga permite marcar favorito u ocultar un canal (o un grupo entero desde la columna de la izquierda).\nDockly no incluye listas: usa solo contenido que tengas derecho a ver."
-                : "No hay videos todavía.\n\n• «+ Video»: añade el enlace de un video.\n• O crea en tu hoja (la de la Biblioteca) una pestaña «Videos» con las columnas nombre, grupo y enlace.\n\nPara listas de canales usa la sección TV.\nDockly no incluye contenido: usa solo lo que tengas derecho a ver.", 16, 0xCCFFFFFF, false);
+                ? Tr.t("No hay canales todavía.\n\n• «+ Lista»: añade el enlace de tu lista M3U o M3U8 (por ejemplo, de Pastebin).\n• O crea en tu hoja (la de la Biblioteca) una pestaña «Canales» con las columnas nombre, enlace, grupo y logo.\n\nEn la lista: OK reproduce y una pulsación larga permite marcar favorito u ocultar un canal (o un grupo entero desde la columna de la izquierda).\nDockly no incluye listas: usa solo contenido que tengas derecho a ver.")
+                : Tr.t("No hay videos todavía.\n\n• «+ Video»: añade el enlace de un video.\n• O crea en tu hoja (la de la Biblioteca) una pestaña «Videos» con las columnas nombre, grupo y enlace.\n\nPara listas de canales usa la sección TV.\nDockly no incluye contenido: usa solo lo que tengas derecho a ver."), 16, 0xCCFFFFFF, false);
             t.setPadding(dp(10), dp(10), dp(10), dp(10));
             list.addView(t);
             return;
@@ -894,7 +894,7 @@ public class VideoActivity extends Activity {
         }
         if (l.size() > end) {
             final int rest = l.size() - end;
-            TextView more = pill("Mostrar más (" + rest + ")", () -> { shown += 80; fillList(); });
+            TextView more = pill(Tr.t("Mostrar más (") + rest + ")", () -> { shown += 80; fillList(); });
             LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, -2);
             mp.setMargins(0, dp(8), 0, 0);
             more.setOnKeyListener(this::navList);
@@ -914,7 +914,7 @@ public class VideoActivity extends Activity {
 
     void digit(int dg) {
         digits.append(dg);
-        showOverlay("Canal " + digits, true);
+        showOverlay(Tr.t("Canal ") + digits, true);
         h.removeCallbacks(digitGo);
         h.postDelayed(digitGo, 1600);
     }
@@ -924,7 +924,7 @@ public class VideoActivity extends Activity {
         try { n = Integer.parseInt(digits.toString()); } catch (Exception e) { n = -1; }
         digits.setLength(0);
         if (n >= 1 && n <= playList.size()) { playIdx = n - 1; startItem(playList.get(playIdx)); }
-        else showOverlay("No existe ese canal", false);
+        else showOverlay(Tr.t("No existe ese canal"), false);
     };
 
     void startItem(Item it) {
@@ -939,10 +939,10 @@ public class VideoActivity extends Activity {
             player.setVideoSurfaceView(surface);
             player.addListener(new Player.Listener() {
                 @Override public void onPlayerError(PlaybackException e) {
-                    showOverlay("No se pudo reproducir: " + e.getErrorCodeName(), true);
+                    showOverlay(Tr.t("No se pudo reproducir: ") + e.getErrorCodeName(), true);
                 }
                 @Override public void onPlaybackStateChanged(int st) {
-                    if (st == Player.STATE_BUFFERING) showOverlay("Cargando…", true);
+                    if (st == Player.STATE_BUFFERING) showOverlay(Tr.t("Cargando…"), true);
                     else if (st == Player.STATE_READY) showOverlay(title, false);
                     else if (st == Player.STATE_ENDED) stopPlayback();
                 }
@@ -958,7 +958,7 @@ public class VideoActivity extends Activity {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             showOverlay(title, false);
         } catch (Exception e) {
-            Toast.makeText(this, "No se pudo iniciar el reproductor", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, Tr.t("No se pudo iniciar el reproductor"), Toast.LENGTH_LONG).show();
             stopPlayback();
         }
     }
@@ -983,10 +983,10 @@ public class VideoActivity extends Activity {
         if (player == null || controls == null || controls.getVisibility() != View.VISIBLE) return;
         long dur = player.getDuration(), pos = player.getCurrentPosition(), buf = player.getBufferedPosition();
         if (dur == C.TIME_UNSET || dur <= 0 || player.isCurrentMediaItemLive()) {
-            timeText.setText("EN VIVO · " + clock(buf - pos > 0 ? buf - pos : 0) + " de búfer");
+            timeText.setText(Tr.t("EN VIVO · ") + clock(buf - pos > 0 ? buf - pos : 0) + Tr.t(" de búfer"));
             progress.played = 1f; progress.buffered = 1f;
         } else {
-            timeText.setText(clock(pos) + " / " + clock(dur) + "   ·   cargado hasta " + clock(buf));
+            timeText.setText(clock(pos) + " / " + clock(dur) + Tr.t("   ·   cargado hasta ") + clock(buf));
             progress.played = Math.min(1f, pos / (float) dur); progress.buffered = Math.min(1f, buf / (float) dur);
         }
         progress.invalidate();
@@ -1071,13 +1071,13 @@ public class VideoActivity extends Activity {
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER:
                 if (tv) { openPanel(); return true; }
-                if (player.isPlaying()) { player.pause(); showOverlay("Pausa · " + title, true); } else { player.play(); showOverlay(title, false); }
+                if (player.isPlaying()) { player.pause(); showOverlay(Tr.t("Pausa · ") + title, true); } else { player.play(); showOverlay(title, false); }
                 return true;
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-                if (player.isPlaying()) { player.pause(); showOverlay("Pausa · " + title, true); } else { player.play(); showOverlay(title, false); }
+                if (player.isPlaying()) { player.pause(); showOverlay(Tr.t("Pausa · ") + title, true); } else { player.play(); showOverlay(title, false); }
                 return true;
             case KeyEvent.KEYCODE_MEDIA_PLAY: player.play(); showOverlay(title, false); return true;
-            case KeyEvent.KEYCODE_MEDIA_PAUSE: player.pause(); showOverlay("Pausa · " + title, true); return true;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: player.pause(); showOverlay(Tr.t("Pausa · ") + title, true); return true;
             case KeyEvent.KEYCODE_CHANNEL_UP: case KeyEvent.KEYCODE_PAGE_UP: zap(1); return true;
             case KeyEvent.KEYCODE_CHANNEL_DOWN: case KeyEvent.KEYCODE_PAGE_DOWN: zap(-1); return true;
             case KeyEvent.KEYCODE_DPAD_UP:                      // como en una lista: arriba = anterior

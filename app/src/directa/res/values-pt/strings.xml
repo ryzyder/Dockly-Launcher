@@ -1,0 +1,1 @@
+<resources><string name="acc_desc">Opcional. Quando ativado, o Dockly Launcher volta a aparecer se o launcher original do aparelho for aberto ao pressionar Início. Ele apenas observa quando esse launcher é aberto; não lê nem guarda o conteúdo da tela.</string></resources>

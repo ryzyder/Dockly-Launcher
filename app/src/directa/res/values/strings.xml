@@ -1,1 +1,1 @@
-<resources><string name="acc_desc">Opcional. Cuando se activa, Dockly Launcher vuelve a mostrarse si el launcher original del equipo se abre al pulsar Inicio. Solo observa cuándo se abre ese launcher; no lee ni guarda el contenido de la pantalla.</string></resources>
+<resources><string name="acc_desc">Optional. When turned on, Dockly Launcher shows again if the device\u2019s original launcher opens when you press Home. It only watches when that launcher opens; it does not read or store what is on screen.</string></resources>

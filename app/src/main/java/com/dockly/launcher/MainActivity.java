@@ -524,13 +524,13 @@ public class MainActivity extends Activity {
         if (prefs.getBoolean("tvTile", true))
             sysRow.addView(tile(glyph("tv"), null, 0xFF0F766E, "TV", false, () -> start(new Intent(this, VideoActivity.class).putExtra("tv", true)), null));
         if (prefs.getBoolean("videoTile", true))
-            sysRow.addView(tile(glyph("video"), null, 0xFFC2410C, "Video", false, () -> start(new Intent(this, VideoActivity.class)), null));
+            sysRow.addView(tile(glyph("video"), null, 0xFFC2410C, Tr.t("Video"), false, () -> start(new Intent(this, VideoActivity.class)), null));
         if (prefs.getBoolean("gamesTile", true))
-            sysRow.addView(tile(glyph("games"), null, 0xFF7A3FB5, "Juegos", false, () -> start(new Intent(this, GamesActivity.class)), null));
+            sysRow.addView(tile(glyph("games"), null, 0xFF7A3FB5, Tr.t("Juegos"), false, () -> start(new Intent(this, GamesActivity.class)), null));
         if (prefs.getBoolean("libTile", true))
-            sysRow.addView(tile(glyph("lib"), null, 0xFF1D6FB8, "Biblioteca", false, this::openLibrary, null));
+            sysRow.addView(tile(glyph("lib"), null, 0xFF1D6FB8, Tr.t("Biblioteca"), false, this::openLibrary, null));
         if (!prefs.getStringSet("hidden", Collections.<String>emptySet()).isEmpty()) {
-            sysRow.addView(tile(glyph("\u21BA"), null, 0xFF5A6B85, "Mostrar apps ocultas", false, () -> {
+            sysRow.addView(tile(glyph("\u21BA"), null, 0xFF5A6B85, Tr.t("Mostrar apps ocultas"), false, () -> {
                 prefs.edit().remove("hidden").apply();
                 buildSystem(); buildApps();
             }, null));
@@ -613,13 +613,13 @@ public class MainActivity extends Activity {
                 ((LinearLayout.LayoutParams) row.getChildAt(n - 1).getLayoutParams()).rightMargin = 0;
             }
         }
-        if (apps.isEmpty()) dockRow.addView(text("No hay aplicaciones instaladas", 16, 0xAAFFFFFF, false));
+        if (apps.isEmpty()) dockRow.addView(text(Tr.t("No hay aplicaciones instaladas"), 16, 0xAAFFFFFF, false));
         if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
     }
 
     void start(Intent i) {
         try { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); }
-        catch (Exception e) { Toast.makeText(this, "No disponible en este equipo", Toast.LENGTH_SHORT).show(); }
+        catch (Exception e) { Toast.makeText(this, Tr.t("No disponible en este equipo"), Toast.LENGTH_SHORT).show(); }
     }
 
     void launch(String pkg) { launch(pkg, true); }
@@ -657,11 +657,11 @@ public class MainActivity extends Activity {
         if (prefs.getBoolean("noAskHome", false)) { scheduleAuto(); return; }
         askingDefault = true;
         new AlertDialog.Builder(this)
-                .setTitle("¿Usar Dockly Launcher como inicio?")
-                .setMessage("Se abrirá al encender el equipo y al pulsar el botón Home.")
-                .setPositiveButton("Sí", (d, w) -> requestDefaultHome())
-                .setNegativeButton("Ahora no", (d, w) -> scheduleAuto())
-                .setNeutralButton("No volver a preguntar", (d, w) -> {
+                .setTitle(Tr.t("¿Usar Dockly Launcher como inicio?"))
+                .setMessage(Tr.t("Se abrirá al encender el equipo y al pulsar el botón Home."))
+                .setPositiveButton(Tr.t("Sí"), (d, w) -> requestDefaultHome())
+                .setNegativeButton(Tr.t("Ahora no"), (d, w) -> scheduleAuto())
+                .setNeutralButton(Tr.t("No volver a preguntar"), (d, w) -> {
                     prefs.edit().putBoolean("noAskHome", true).apply(); scheduleAuto();
                 })
                 .setOnCancelListener(d -> scheduleAuto())
@@ -681,7 +681,7 @@ public class MainActivity extends Activity {
             start(new Intent(Settings.ACTION_HOME_SETTINGS));
         } catch (Exception e) {
             try { start(new Intent(Settings.ACTION_HOME_SETTINGS)); }
-            catch (Exception e2) { Toast.makeText(this, "Elige el launcher al pulsar Home", Toast.LENGTH_LONG).show(); }
+            catch (Exception e2) { Toast.makeText(this, Tr.t("Elige el launcher al pulsar Home"), Toast.LENGTH_LONG).show(); }
         }
     }
 
@@ -717,10 +717,10 @@ public class MainActivity extends Activity {
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), 89);
         } catch (Exception e) {
             File dir = getExternalFilesDir("wallpaper");
-            new AlertDialog.Builder(this).setTitle("Imagen propia")
-                .setMessage("Este equipo no tiene selector de imágenes. Copia una imagen (JPG o PNG, 16:9) con el nombre wallpaper.jpg en la carpeta: "
-                    + (dir == null ? "(no disponible)" : dir.getAbsolutePath()) + " y vuelve a abrir esta opción.")
-                .setPositiveButton("Entendido", null).show();
+            new AlertDialog.Builder(this).setTitle(Tr.t("Imagen propia"))
+                .setMessage(Tr.t("Este equipo no tiene selector de imágenes. Copia una imagen (JPG o PNG, 16:9) con el nombre wallpaper.jpg en la carpeta: ")
+                    + (dir == null ? Tr.t("(no disponible)") : dir.getAbsolutePath()) + Tr.t(" y vuelve a abrir esta opción."))
+                .setPositiveButton(Tr.t("Entendido"), null).show();
         }
     }
 
@@ -736,7 +736,7 @@ public class MainActivity extends Activity {
             BitmapFactory.Options o2 = new BitmapFactory.Options();
             o2.inSampleSize = Math.max(1, o.outWidth / 1920);
             Bitmap bm = BitmapFactory.decodeByteArray(raw, 0, raw.length, o2);
-            if (bm == null) throw new IOException("imagen no válida");
+            if (bm == null) throw new IOException(Tr.t("imagen no válida"));
             try (FileOutputStream fo = new FileOutputStream(new File(getFilesDir(), "wallpaper.jpg"))) {
                 bm.compress(Bitmap.CompressFormat.JPEG, 90, fo);
             }
@@ -744,7 +744,7 @@ public class MainActivity extends Activity {
             prefs.edit().putString("theme", Themes.IMAGE).apply();
             applyTheme();
         } catch (Exception e) {
-            Toast.makeText(this, "No se pudo usar esa imagen", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, Tr.t("No se pudo usar esa imagen"), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -770,10 +770,10 @@ public class MainActivity extends Activity {
             startActivityForResult(i, 88);
         } catch (Exception e) {
             File dir = getExternalFilesDir("covers");
-            new AlertDialog.Builder(this).setTitle("Carátula propia")
-                    .setMessage("Este equipo no tiene selector de imágenes.\n\nCopia una imagen (16:9, PNG o JPG) con el nombre:\n" + pkg
-                            + ".png\n\nen la carpeta:\n" + (dir == null ? "(no disponible)" : dir.getAbsolutePath()))
-                    .setPositiveButton("Entendido", null).show();
+            new AlertDialog.Builder(this).setTitle(Tr.t("Carátula propia"))
+                    .setMessage(Tr.t("Este equipo no tiene selector de imágenes.\n\nCopia una imagen (16:9, PNG o JPG) con el nombre:\n") + pkg
+                            + Tr.t(".png\n\nen la carpeta:\n") + (dir == null ? Tr.t("(no disponible)") : dir.getAbsolutePath()))
+                    .setPositiveButton(Tr.t("Entendido"), null).show();
         }
     }
 
@@ -794,12 +794,12 @@ public class MainActivity extends Activity {
                 o2.inSampleSize = Math.max(1, o.outWidth / 1280);
                 Bitmap bm = BitmapFactory.decodeByteArray(raw, 0, raw.length, o2);
                 try (FileOutputStream fo = new FileOutputStream(new File(getFilesDir(), "cover_" + coverPkg + ".png"))) {
-                    if (bm == null) throw new IOException("imagen no válida");
+                    if (bm == null) throw new IOException(Tr.t("imagen no válida"));
                     bm.compress(Bitmap.CompressFormat.PNG, 100, fo);
                 }
                 buildApps();
             } catch (Exception e) {
-                Toast.makeText(this, "No se pudo usar esa imagen", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, Tr.t("No se pudo usar esa imagen"), Toast.LENGTH_LONG).show();
             }
         }
     }
@@ -863,41 +863,41 @@ public class MainActivity extends Activity {
         final int pi = pins.indexOf(pkg);
         final List<String> names = new ArrayList<>();
         final List<Runnable> acts = new ArrayList<>();
-        names.add(isDef ? "Quitar inicio automático" : "Abrir al iniciar el sistema");
+        names.add(isDef ? Tr.t("Quitar inicio automático") : Tr.t("Abrir al iniciar el sistema"));
         acts.add(() -> { if (isDef) prefs.edit().remove("auto").apply(); else prefs.edit().putString("auto", pkg).apply(); buildApps(); onUserInput(); });
-        names.add("Abrir ahora"); acts.add(() -> launch(pkg));
-        if (pi < 0) { names.add("Fijar al inicio"); acts.add(() -> { List<String> l = getPins(); l.add(pkg); savePins(l); }); }
+        names.add(Tr.t("Abrir ahora")); acts.add(() -> launch(pkg));
+        if (pi < 0) { names.add(Tr.t("Fijar al inicio")); acts.add(() -> { List<String> l = getPins(); l.add(pkg); savePins(l); }); }
         else {
-            if (pi > 0) { names.add("Mover antes"); acts.add(() -> { List<String> l = getPins(); Collections.swap(l, pi, pi - 1); savePins(l); }); }
-            if (pi < pins.size() - 1) { names.add("Mover después"); acts.add(() -> { List<String> l = getPins(); Collections.swap(l, pi, pi + 1); savePins(l); }); }
-            names.add("Quitar fijado"); acts.add(() -> { List<String> l = getPins(); l.remove(pkg); savePins(l); });
+            if (pi > 0) { names.add(Tr.t("Mover antes")); acts.add(() -> { List<String> l = getPins(); Collections.swap(l, pi, pi - 1); savePins(l); }); }
+            if (pi < pins.size() - 1) { names.add(Tr.t("Mover después")); acts.add(() -> { List<String> l = getPins(); Collections.swap(l, pi, pi + 1); savePins(l); }); }
+            names.add(Tr.t("Quitar fijado")); acts.add(() -> { List<String> l = getPins(); l.remove(pkg); savePins(l); });
         }
-        names.add("Elegir carátula…"); acts.add(() -> pickCover(pkg));
+        names.add(Tr.t("Elegir carátula…")); acts.add(() -> pickCover(pkg));
         if (new File(getFilesDir(), "cover_" + pkg + ".png").exists()) {
-            names.add("Quitar carátula"); acts.add(() -> { new File(getFilesDir(), "cover_" + pkg + ".png").delete(); buildApps(); });
+            names.add(Tr.t("Quitar carátula")); acts.add(() -> { new File(getFilesDir(), "cover_" + pkg + ".png").delete(); buildApps(); });
         }
         if (!pkg.equals(getPackageName())) {
-            names.add("Eliminar / borrar datos…");
+            names.add(Tr.t("Eliminar / borrar datos…"));
             acts.add(() -> removeMenu(pkg, lbl));
         }
-        names.add("Ocultar de la lista");
+        names.add(Tr.t("Ocultar de la lista"));
         acts.add(() -> {
             Set<String> hs = new HashSet<>(prefs.getStringSet("hidden", Collections.<String>emptySet()));
             hs.add(pkg);
             prefs.edit().putStringSet("hidden", hs).apply();
             buildSystem(); buildApps();
         });
-        names.add("Cancelar"); acts.add(() -> { });
+        names.add(Tr.t("Cancelar")); acts.add(() -> { });
         glassMenu(lbl, names.toArray(new String[0]), w -> acts.get(w).run());
     }
 
     // ---------- eliminar / borrar caché y datos ----------
     void removeMenu(String pkg, String lbl) {
-        final String[] opts = {"Desinstalar", "Borrar caché (en Ajustes)", "Borrar datos (en Ajustes)", "Cancelar"};
+        final String[] opts = {Tr.t("Desinstalar"), Tr.t("Borrar caché (en Ajustes)"), Tr.t("Borrar datos (en Ajustes)"), Tr.t("Cancelar")};
         glassMenu(lbl, opts, w -> {
             if (w == 0) {
                 try { startActivity(new Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:" + pkg))); }
-                catch (Exception e) { Toast.makeText(this, "No se pudo abrir el desinstalador", Toast.LENGTH_LONG).show(); }
+                catch (Exception e) { Toast.makeText(this, Tr.t("No se pudo abrir el desinstalador"), Toast.LENGTH_LONG).show(); }
             } else if (w == 1) {
                 clearApp(pkg, true);
             } else if (w == 2) {
@@ -908,9 +908,9 @@ public class MainActivity extends Activity {
 
     // Android no permite borrar caché/datos de otras apps: se abre su ficha en Ajustes.
     void clearApp(final String pkg, final boolean cacheOnly) {
-        Toast.makeText(this, cacheOnly ? "Pulsa Almacenamiento > Borrar caché" : "Pulsa Almacenamiento > Borrar datos", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, cacheOnly ? Tr.t("Pulsa Almacenamiento > Borrar caché") : Tr.t("Pulsa Almacenamiento > Borrar datos"), Toast.LENGTH_LONG).show();
         try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + pkg))); }
-        catch (Exception e) { Toast.makeText(this, "No se pudo abrir Ajustes", Toast.LENGTH_LONG).show(); }
+        catch (Exception e) { Toast.makeText(this, Tr.t("No se pudo abrir Ajustes"), Toast.LENGTH_LONG).show(); }
     }
 
     // ---------- mantener Dockly como inicio (solo versión directa) ----------
@@ -922,16 +922,16 @@ public class MainActivity extends Activity {
     void toggleHomeCapture(boolean on) {
         if (on) { prefs.edit().putBoolean("captureHome", false).apply(); optionsMenu(); return; }
         if (homeServiceEnabled()) { prefs.edit().putBoolean("captureHome", true).apply(); optionsMenu(); return; }
-        new AlertDialog.Builder(this).setTitle("Mantener Dockly como inicio")
-            .setMessage("Algunas TV box reponen su launcher original al reiniciar. Si activas el servicio de accesibilidad «Dockly Launcher», "
-                + "Dockly volverá a mostrarse cuando se abra el launcher original. "
-                + "Solo detecta cuándo se abre ese launcher. No lee ni guarda lo que hay en pantalla. Puedes desactivarlo aquí o en Accesibilidad.")
-            .setPositiveButton("Continuar", (d, w) -> {
+        new AlertDialog.Builder(this).setTitle(Tr.t("Mantener Dockly como inicio"))
+            .setMessage(Tr.t("Algunas TV box reponen su launcher original al reiniciar. Si activas el servicio de accesibilidad «Dockly Launcher», ")
+                + Tr.t("Dockly volverá a mostrarse cuando se abra el launcher original. ")
+                + Tr.t("Solo detecta cuándo se abre ese launcher. No lee ni guarda lo que hay en pantalla. Puedes desactivarlo aquí o en Accesibilidad."))
+            .setPositiveButton(Tr.t("Continuar"), (d, w) -> {
                 prefs.edit().putBoolean("captureHome", true).apply();
                 try { start(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
-                catch (Exception e) { Toast.makeText(this, "No se pudo abrir Accesibilidad", Toast.LENGTH_LONG).show(); }
+                catch (Exception e) { Toast.makeText(this, Tr.t("No se pudo abrir Accesibilidad"), Toast.LENGTH_LONG).show(); }
             })
-            .setNegativeButton("Cancelar", null).show();
+            .setNegativeButton(Tr.t("Cancelar"), null).show();
     }
 
     // ---------- opciones del launcher ----------
@@ -954,7 +954,7 @@ public class MainActivity extends Activity {
     boolean previewing = false;
 
     Row themeRow(final String id, String name, final String cur) {
-        return new Row(name, null, () -> id.equals(cur) ? "✓ en uso" : "",
+        return new Row(name, null, () -> id.equals(cur) ? Tr.t("✓ en uso") : "",
             () -> { prefs.edit().putString("theme", id).apply(); applyTheme(); }, false, () -> previewTheme(id));
     }
 
@@ -980,7 +980,7 @@ public class MainActivity extends Activity {
         if (panelBody == null) return;
         panelBody.setVisibility(View.VISIBLE); panelTitle.setVisibility(View.VISIBLE); panelVer.setVisibility(View.VISIBLE);
         panelFullHint.setVisibility(View.GONE);
-        panelHint.setVisibility(pcSel < pcNames.size() && "Apariencia".equals(pcNames.get(pcSel)) ? View.VISIBLE : View.GONE);
+        panelHint.setVisibility(pcSel < pcNames.size() && Tr.t("Apariencia").equals(pcNames.get(pcSel)) ? View.VISIBLE : View.GONE);
     }
 
     void restoreBackdrop() {
@@ -996,114 +996,114 @@ public class MainActivity extends Activity {
         List<Row> look = new ArrayList<>();
         String c0 = prefs.getString("theme", "midnight");
         final String cur = "ocean".equals(c0) ? "ocean_night" : c0;
-        for (Themes.Theme th : Themes.ALL) look.add(themeRow(th.id, th.name.replace(" (por defecto)", ""), cur));
+        for (Themes.Theme th : Themes.ALL) look.add(themeRow(th.id, th.name.replace(Tr.t(" (por defecto)"), ""), cur));
         for (String[] sc : Themes.SCENES) look.add(themeRow(sc[0], sc[1], cur));
         final boolean hasImg = new File(getFilesDir(), "wallpaper.jpg").exists();
-        look.add(new Row("Imagen propia", hasImg ? "Tu imagen guardada" : "Elige una imagen de tu equipo",
-            () -> Themes.IMAGE.equals(cur) ? "✓ en uso" : "",
+        look.add(new Row(Tr.t("Imagen propia"), hasImg ? Tr.t("Tu imagen guardada") : Tr.t("Elige una imagen de tu equipo"),
+            () -> Themes.IMAGE.equals(cur) ? Tr.t("✓ en uso") : "",
             () -> { if (hasImg) { prefs.edit().putString("theme", Themes.IMAGE).apply(); applyTheme(); } else pickWallpaper(); },
             false, hasImg ? () -> previewTheme(Themes.IMAGE) : null));
         if (hasImg) {
-            look.add(new Row("Cambiar imagen propia…", null, () -> "", this::pickWallpaper, false));
-            look.add(new Row("Quitar imagen propia", null, () -> "", () -> {
+            look.add(new Row(Tr.t("Cambiar imagen propia…"), null, () -> "", this::pickWallpaper, false));
+            look.add(new Row(Tr.t("Quitar imagen propia"), null, () -> "", () -> {
                 new File(getFilesDir(), "wallpaper.jpg").delete(); wallBmp = null;
                 if (Themes.IMAGE.equals(cur)) prefs.edit().putString("theme", "midnight").apply();
                 applyTheme();
             }, false));
         }
         final boolean an = prefs.getBoolean("anim", true);
-        look.add(new Row("Animaciones", "Desactívalas para ahorrar recursos", () -> an ? "ACTIVADAS" : "estáticas",
+        look.add(new Row(Tr.t("Animaciones"), Tr.t("Desactívalas para ahorrar recursos"), () -> an ? "ACTIVADAS" : Tr.t("estáticas"),
             () -> { prefs.edit().putBoolean("anim", !an).apply(); applyTheme(); }, false));
         final int bl = prefs.getInt("blur", 1);
-        look.add(new Row("Difuminado del fondo", "Más difuminado = fondo más suave y oscuro", () -> bl == 0 ? "bajo" : bl == 1 ? "medio" : "alto",
+        look.add(new Row(Tr.t("Difuminado del fondo"), Tr.t("Más difuminado = fondo más suave y oscuro"), () -> bl == 0 ? "bajo" : bl == 1 ? "medio" : "alto",
             () -> { prefs.edit().putInt("blur", (bl + 1) % 3).apply(); applyTheme(); }, false));
-        addCat("Apariencia", look);
+        addCat(Tr.t("Apariencia"), look);
 
         List<Row> home = new ArrayList<>();
-        home.add(new Row("Vigilante de la app de inicio", "Reabre la app de inicio si se cierra", () -> wd ? "ACTIVADO" : "desactivado",
+        home.add(new Row(Tr.t("Vigilante de la app de inicio"), Tr.t("Reabre la app de inicio si se cierra"), () -> wd ? "ACTIVADO" : "desactivado",
             () -> { prefs.edit().putBoolean("watchdog", !wd).apply(); onUserInput(); }, false));
-        home.add(new Row("Modo kiosco", "Bloquea el launcher tras 1 min sin uso (Atrás ×10 lo abre)", () -> kk ? "ACTIVADO" : "desactivado", () -> {
+        home.add(new Row(Tr.t("Modo kiosco"), Tr.t("Bloquea el launcher tras 1 min sin uso (Atrás ×10 lo abre)"), () -> kk ? "ACTIVADO" : "desactivado", () -> {
             if (!kk && autoPkg() == null) {
-                Toast.makeText(this, "Primero marca una app con «Abrir al iniciar el sistema»", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, Tr.t("Primero marca una app con «Abrir al iniciar el sistema»"), Toast.LENGTH_LONG).show();
             } else {
                 prefs.edit().putBoolean("kiosk", !kk).apply();
                 unlocked = true;
                 onUserInput();
-                if (!kk) Toast.makeText(this, "Kiosco activo. Se bloqueará tras 1 min sin uso. Para abrir el menú: Atrás ×10", Toast.LENGTH_LONG).show();
+                if (!kk) Toast.makeText(this, Tr.t("Kiosco activo. Se bloqueará tras 1 min sin uso. Para abrir el menú: Atrás ×10"), Toast.LENGTH_LONG).show();
             }
         }, false));
         if (BuildConfig.HOME_CAPTURE) {
             final boolean cap = prefs.getBoolean("captureHome", false) && homeServiceEnabled();
-            home.add(new Row("Mantener Dockly como inicio", "Accesibilidad: vuelve a Dockly si el launcher original toma el control", () -> cap ? "ACTIVADO" : "desactivado",
+            home.add(new Row(Tr.t("Mantener Dockly como inicio"), Tr.t("Accesibilidad: vuelve a Dockly si el launcher original toma el control"), () -> cap ? "ACTIVADO" : "desactivado",
                 () -> toggleHomeCapture(cap), false));
-            home.add(new Row("Diagnóstico de accesibilidad", "Últimos eventos del servicio", () -> "", () -> {
+            home.add(new Row(Tr.t("Diagnóstico de accesibilidad"), Tr.t("Últimos eventos del servicio"), () -> "", () -> {
                 String lg = prefs.getString("homeLog", "");
-                new AlertDialog.Builder(this).setTitle("Diagnóstico")
-                    .setMessage("Servicio activo: " + (homeServiceEnabled() ? "sí" : "no") + "\nOpción: " + (prefs.getBoolean("captureHome", false) ? "activada" : "desactivada")
-                        + "\n\nÚltimos eventos:\n" + (lg.isEmpty() ? "(ninguno todavía: pulsa Inicio y vuelve aquí)" : lg))
-                    .setPositiveButton("Cerrar", null).show();
+                new AlertDialog.Builder(this).setTitle(Tr.t("Diagnóstico"))
+                    .setMessage(Tr.t("Servicio activo: ") + (homeServiceEnabled() ? Tr.t("sí") : "no") + Tr.t("\nOpción: ") + (prefs.getBoolean("captureHome", false) ? "activada" : "desactivada")
+                        + Tr.t("\n\nÚltimos eventos:\n") + (lg.isEmpty() ? Tr.t("(ninguno todavía: pulsa Inicio y vuelve aquí)") : lg))
+                    .setPositiveButton(Tr.t("Cerrar"), null).show();
             }, false));
         }
-        addCat("Inicio y kiosco", home);
+        addCat(Tr.t("Inicio y kiosco"), home);
 
         List<Row> apps = new ArrayList<>();
         final int nh = prefs.getStringSet("hidden", Collections.<String>emptySet()).size();
-        if (nh > 0) apps.add(new Row("Mostrar apps ocultas", "Vuelve a mostrar las apps que ocultaste", () -> nh + " ocultas",
+        if (nh > 0) apps.add(new Row(Tr.t("Mostrar apps ocultas"), Tr.t("Vuelve a mostrar las apps que ocultaste"), () -> nh + Tr.t(" ocultas"),
             () -> { prefs.edit().remove("hidden").apply(); buildSystem(); buildApps(); }, false));
         addCat("Apps", apps);
 
         List<Row> lib = new ArrayList<>();
         final boolean lt = prefs.getBoolean("libTile", true);
-        lib.add(new Row("Acceso en la pantalla de inicio", "Muestra el icono de Biblioteca junto a tus apps", () -> lt ? "ACTIVADO" : "desactivado",
+        lib.add(new Row(Tr.t("Acceso en la pantalla de inicio"), Tr.t("Muestra el icono de Biblioteca junto a tus apps"), () -> lt ? "ACTIVADO" : "desactivado",
             () -> { prefs.edit().putBoolean("libTile", !lt).apply(); buildSystem(); }, false));
-        lib.add(new Row("ID de la hoja", "Cambia la hoja de Google Sheets del catálogo", () -> {
+        lib.add(new Row(Tr.t("ID de la hoja"), Tr.t("Cambia la hoja de Google Sheets del catálogo"), () -> {
             String u = prefs.getString("catalogUrl", "").trim();
-            return u.isEmpty() ? "sin configurar" : (u.length() > 14 ? u.substring(0, 12) + "…" : u);
+            return u.isEmpty() ? Tr.t("sin configurar") : (u.length() > 14 ? u.substring(0, 12) + "…" : u);
         }, () -> catalogUrlDialog(false), false));
-        lib.add(new Row("Importar ID desde archivo", "Lee un archivo .idsx (por ejemplo desde una USB) y configura la hoja", () -> "", () -> IdFile.pick(this), false));
-        addCat("Biblioteca", lib);
+        lib.add(new Row(Tr.t("Importar ID desde archivo"), Tr.t("Lee un archivo .idsx (por ejemplo desde una USB) y configura la hoja"), () -> "", () -> IdFile.pick(this), false));
+        addCat(Tr.t("Biblioteca"), lib);
 
         List<Row> gm = new ArrayList<>();
-        gm.add(new Row("Abrir juegos", "Tus copias, emuladores y carátulas", () -> "", () -> start(new Intent(this, GamesActivity.class)), true));
+        gm.add(new Row(Tr.t("Abrir juegos"), Tr.t("Tus copias, emuladores y carátulas"), () -> "", () -> start(new Intent(this, GamesActivity.class)), true));
         final boolean gt = prefs.getBoolean("gamesTile", true), aa = prefs.getBoolean("autoArt", true);
-        gm.add(new Row("Acceso en la pantalla de inicio", "Muestra el icono de Juegos junto a tus apps", () -> gt ? "ACTIVADO" : "desactivado",
+        gm.add(new Row(Tr.t("Acceso en la pantalla de inicio"), Tr.t("Muestra el icono de Juegos junto a tus apps"), () -> gt ? "ACTIVADO" : "desactivado",
             () -> { prefs.edit().putBoolean("gamesTile", !gt).apply(); buildSystem(); }, false));
-        gm.add(new Row("Buscar carátulas automáticamente", "Descarga portadas públicas (libretro) por el nombre del archivo", () -> aa ? "ACTIVADO" : "desactivado",
+        gm.add(new Row(Tr.t("Buscar carátulas automáticamente"), Tr.t("Descarga portadas públicas (libretro) por el nombre del archivo"), () -> aa ? "ACTIVADO" : "desactivado",
             () -> prefs.edit().putBoolean("autoArt", !aa).apply(), false));
-        addCat("Juegos", gm);
+        addCat(Tr.t("Juegos"), gm);
 
         List<Row> vd = new ArrayList<>();
-        vd.add(new Row("Abrir video", "Videos sueltos: tu pestaña «Videos» y los que añadas", () -> "", () -> start(new Intent(this, VideoActivity.class)), true));
+        vd.add(new Row(Tr.t("Abrir video"), Tr.t("Videos sueltos: tu pestaña «Videos» y los que añadas"), () -> "", () -> start(new Intent(this, VideoActivity.class)), true));
         final boolean vt = prefs.getBoolean("videoTile", true);
-        vd.add(new Row("Acceso en la pantalla de inicio", "Muestra el icono de Video junto a tus apps", () -> vt ? "ACTIVADO" : "desactivado",
+        vd.add(new Row(Tr.t("Acceso en la pantalla de inicio"), Tr.t("Muestra el icono de Video junto a tus apps"), () -> vt ? "ACTIVADO" : "desactivado",
             () -> { prefs.edit().putBoolean("videoTile", !vt).apply(); buildSystem(); }, false));
         final boolean dd = prefs.getBoolean("dedupe", true);
-        vd.add(new Row("Quitar enlaces repetidos", "Filtro global en Video y TV: un mismo enlace solo aparece una vez", () -> dd ? "ACTIVADO" : "desactivado",
+        vd.add(new Row(Tr.t("Quitar enlaces repetidos"), Tr.t("Filtro global en Video y TV: un mismo enlace solo aparece una vez"), () -> dd ? "ACTIVADO" : "desactivado",
             () -> prefs.edit().putBoolean("dedupe", !dd).apply(), false));
         final boolean vl = prefs.getBoolean("validate", false);
-        vd.add(new Row("Validar enlaces al cargar", "Quita los enlaces caídos. Recuerda el resultado 24 h para no repetir. El botón «Validar» vuelve a comprobar todo", () -> vl ? "ACTIVADO" : "desactivado",
+        vd.add(new Row(Tr.t("Validar enlaces al cargar"), Tr.t("Quita los enlaces caídos. Recuerda el resultado 24 h para no repetir. El botón «Validar» vuelve a comprobar todo"), () -> vl ? "ACTIVADO" : "desactivado",
             () -> prefs.edit().putBoolean("validate", !vl).apply(), false));
-        addCat("Video", vd);
+        addCat(Tr.t("Video"), vd);
 
         List<Row> tvr = new ArrayList<>();
-        tvr.add(new Row("Abrir TV", "Listas de canales M3U/M3U8, favoritos y zapping", () -> "", () -> start(new Intent(this, VideoActivity.class).putExtra("tv", true)), true));
+        tvr.add(new Row(Tr.t("Abrir TV"), Tr.t("Listas de canales M3U/M3U8, favoritos y zapping"), () -> "", () -> start(new Intent(this, VideoActivity.class).putExtra("tv", true)), true));
         final boolean tt = prefs.getBoolean("tvTile", true);
-        tvr.add(new Row("Acceso en la pantalla de inicio", "Muestra el icono de TV junto a tus apps", () -> tt ? "ACTIVADO" : "desactivado",
+        tvr.add(new Row(Tr.t("Acceso en la pantalla de inicio"), Tr.t("Muestra el icono de TV junto a tus apps"), () -> tt ? "ACTIVADO" : "desactivado",
             () -> { prefs.edit().putBoolean("tvTile", !tt).apply(); buildSystem(); }, false));
-        tvr.add(new Row("Quitar enlaces repetidos", "Filtro global: un mismo enlace solo aparece una vez", () -> dd ? "ACTIVADO" : "desactivado",
+        tvr.add(new Row(Tr.t("Quitar enlaces repetidos"), Tr.t("Filtro global: un mismo enlace solo aparece una vez"), () -> dd ? "ACTIVADO" : "desactivado",
             () -> prefs.edit().putBoolean("dedupe", !dd).apply(), false));
-        tvr.add(new Row("Validar enlaces al cargar", "Quita los enlaces caídos. Recuerda el resultado 24 h para no repetir. El botón «Validar» vuelve a comprobar todo", () -> vl ? "ACTIVADO" : "desactivado",
+        tvr.add(new Row(Tr.t("Validar enlaces al cargar"), Tr.t("Quita los enlaces caídos. Recuerda el resultado 24 h para no repetir. El botón «Validar» vuelve a comprobar todo"), () -> vl ? "ACTIVADO" : "desactivado",
             () -> prefs.edit().putBoolean("validate", !vl).apply(), false));
         addCat("TV", tvr);
 
         List<Row> net = new ArrayList<>();
-        net.add(new Row("Información de red", "Conexión, IP y estado", () -> "", this::networkInfo, false));
-        addCat("Red", net);
+        net.add(new Row(Tr.t("Información de red"), Tr.t("Conexión, IP y estado"), () -> "", this::networkInfo, false));
+        addCat(Tr.t("Red"), net);
 
         List<Row> upd = new ArrayList<>();
-        if (BuildConfig.SELF_UPDATE) upd.add(new Row("Buscar actualización", "Instalada: " + BuildConfig.VERSION_NAME, () -> "",
+        if (BuildConfig.SELF_UPDATE) upd.add(new Row(Tr.t("Buscar actualización"), Tr.t("Instalada: ") + BuildConfig.VERSION_NAME, () -> "",
             () -> start(new Intent(this, UpdateActivity.class)), true));
-        addCat("Actualizaciones", upd);
+        addCat(Tr.t("Actualizaciones"), upd);
     }
 
     void optionsMenu() {
@@ -1113,7 +1113,7 @@ public class MainActivity extends Activity {
         root.setBackground(makeBackdrop());
         panelRoot = root;
 
-        TextView title = text("Opciones", 28, Color.WHITE, true);
+        TextView title = text(Tr.t("Opciones"), 28, Color.WHITE, true);
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         tp.setMargins(dp(48), dp(26), 0, 0);
         root.addView(title, tp);
@@ -1130,11 +1130,11 @@ public class MainActivity extends Activity {
         bp.setMargins(dp(48), dp(84), dp(48), dp(36));
         root.addView(body, bp);
         panelBody = body;
-        panelHint = text("Mantén OK sobre un tema para verlo a pantalla completa", 13, 0xAAFFFFFF, false);
+        panelHint = text(Tr.t("Mantén OK sobre un tema para verlo a pantalla completa"), 13, 0xAAFFFFFF, false);
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         hp.setMargins(0, 0, 0, dp(10));
         root.addView(panelHint, hp);
-        panelFullHint = text("Pulsa cualquier botón para volver", 16, 0xCCFFFFFF, true);
+        panelFullHint = text(Tr.t("Pulsa cualquier botón para volver"), 16, 0xCCFFFFFF, true);
         panelFullHint.setVisibility(View.GONE);
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         fp.setMargins(0, 0, 0, dp(28));
@@ -1240,7 +1240,7 @@ public class MainActivity extends Activity {
 
     void fillItems() {
         if (panelItems == null) return;
-        if (panelHint != null && !fullPreview) panelHint.setVisibility(pcSel < pcNames.size() && "Apariencia".equals(pcNames.get(pcSel)) ? View.VISIBLE : View.GONE);
+        if (panelHint != null && !fullPreview) panelHint.setVisibility(pcSel < pcNames.size() && Tr.t("Apariencia").equals(pcNames.get(pcSel)) ? View.VISIBLE : View.GONE);
         panelItems.removeAllViews();
         if (pcSel < 0 || pcSel >= pcRows.size()) return;
         final List<Row> rows = pcRows.get(pcSel);
@@ -1286,14 +1286,14 @@ public class MainActivity extends Activity {
     void catalogUrlDialog(final boolean thenOpen) {
         final EditText et = new EditText(this);
         et.setSingleLine(true); et.setText(prefs.getString("catalogUrl", ""));
-        et.setHint("ID de la hoja (o su enlace). «demo» = ejemplo");
-        new AlertDialog.Builder(this).setTitle("ID de Google Sheet del catálogo").setView(et)
-                .setPositiveButton("Guardar", (dlg, w) -> {
+        et.setHint(Tr.t("ID de la hoja (o su enlace). «demo» = ejemplo"));
+        new AlertDialog.Builder(this).setTitle(Tr.t("ID de Google Sheet del catálogo")).setView(et)
+                .setPositiveButton(Tr.t("Guardar"), (dlg, w) -> {
                     String v = et.getText().toString().trim();
                     prefs.edit().putString("catalogUrl", v).apply();
                     if (thenOpen && !v.isEmpty()) start(new Intent(this, StoreActivity.class)); else optionsMenu();
                 })
-                .setNegativeButton("Cancelar", null).show();
+                .setNegativeButton(Tr.t("Cancelar"), null).show();
     }
 
     // ---------- red ----------
@@ -1312,7 +1312,7 @@ public class MainActivity extends Activity {
     }
 
     void networkInfo() {
-        String tipo = "Sin conexión", ip = "-", estado = "Sin red";
+        String tipo = Tr.t("Sin conexión"), ip = "-", estado = Tr.t("Sin red");
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
             Network n = cm.getActiveNetwork();
@@ -1321,19 +1321,19 @@ public class MainActivity extends Activity {
                 if (nc != null) {
                     if (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) tipo = "Wi-Fi";
                     else if (nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) tipo = "Ethernet";
-                    else if (nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) tipo = "Datos móviles";
-                    else tipo = "Otra";
-                    estado = nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? "Con internet"
-                            : nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ? "Conectada, sin internet verificado" : "Sin internet";
+                    else if (nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) tipo = Tr.t("Datos móviles");
+                    else tipo = Tr.t("Otra");
+                    estado = nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? Tr.t("Con internet")
+                            : nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ? Tr.t("Conectada, sin internet verificado") : Tr.t("Sin internet");
                 }
                 LinkProperties lp = cm.getLinkProperties(n);
                 if (lp != null) for (LinkAddress la : lp.getLinkAddresses())
                     if (la.getAddress() instanceof java.net.Inet4Address && !la.getAddress().isLoopbackAddress()) { ip = la.getAddress().getHostAddress(); break; }
             }
         } catch (Exception ignored) { }
-        new AlertDialog.Builder(this).setTitle("Información de red")
-                .setMessage("Conexión: " + tipo + "\nEstado: " + estado + "\nIP: " + ip)
-                .setPositiveButton("Cerrar", null).show();
+        new AlertDialog.Builder(this).setTitle(Tr.t("Información de red"))
+                .setMessage(Tr.t("Conexión: ") + tipo + Tr.t("\nEstado: ") + estado + "\nIP: " + ip)
+                .setPositiveButton(Tr.t("Cerrar"), null).show();
     }
 
     // ---------- vigilante y kiosco ----------
@@ -1369,7 +1369,7 @@ public class MainActivity extends Activity {
         String name = pkg;
         try { name = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)).toString(); }
         catch (Exception ignored) { }
-        if (!kioskLocked()) notice.setText("Abriendo " + name + " en unos segundos… pulsa cualquier botón para cancelar");
+        if (!kioskLocked()) notice.setText(Tr.t("Abriendo ") + name + Tr.t(" en unos segundos… pulsa cualquier botón para cancelar"));
         arm(kioskLocked() ? HOLD_KIOSK_MS : AUTO_DELAY_MS);
     }
 
@@ -1445,7 +1445,7 @@ public class MainActivity extends Activity {
         if (kioskLocked() && backTaps >= KIOSK_TAPS) {
             backTaps = 0; unlocked = true;
             applyKiosk(); arm(IDLE_MS);
-            Toast.makeText(this, "Menú abierto", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Tr.t("Menú abierto"), Toast.LENGTH_SHORT).show();
         }
         /* es el inicio: Atrás no sale */
     }

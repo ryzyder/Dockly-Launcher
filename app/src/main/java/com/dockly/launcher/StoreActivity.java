@@ -65,11 +65,12 @@ public class StoreActivity extends Activity {
                 Intent conf = i.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (conf != null) { conf.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(conf); }
             } else if (st == PackageInstaller.STATUS_SUCCESS) {
-                Toast.makeText(StoreActivity.this, "Instalación completada", Toast.LENGTH_LONG).show();
+                Toast.makeText(StoreActivity.this, Tr.t("Instalación completada"), Toast.LENGTH_LONG).show();
+                if (getIntent().getBooleanExtra("emucore", false)) { finish(); return; }
                 render();
             } else {
                 String m = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-                Toast.makeText(StoreActivity.this, "No se pudo instalar: " + (m == null ? "error " + st : m), Toast.LENGTH_LONG).show();
+                Toast.makeText(StoreActivity.this, Tr.t("No se pudo instalar: ") + (m == null ? Tr.t("error ") + st : m), Toast.LENGTH_LONG).show();
             }
         }
     };
@@ -83,7 +84,7 @@ public class StoreActivity extends Activity {
         root.setBackground(Themes.make(getFilesDir(), prefs, null));
 
         TextView title = new TextView(this);
-        title.setText("Biblioteca"); title.setTextSize(26); title.setTextColor(Color.WHITE); title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setText(Tr.t("Biblioteca")); title.setTextSize(26); title.setTextColor(Color.WHITE); title.setTypeface(Typeface.DEFAULT_BOLD);
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
         tp.topMargin = dp(26); tp.leftMargin = dp(56);
         root.addView(title, tp);
@@ -95,7 +96,7 @@ public class StoreActivity extends Activity {
         root.addView(statusText, sp);
 
         TextView reload = new TextView(this);
-        reload.setText("Actualizar lista"); reload.setTextSize(15); reload.setTextColor(Color.WHITE); reload.setTypeface(Typeface.DEFAULT_BOLD);
+        reload.setText(Tr.t("Actualizar lista")); reload.setTextSize(15); reload.setTextColor(Color.WHITE); reload.setTypeface(Typeface.DEFAULT_BOLD);
         reload.setPadding(dp(18), dp(8), dp(18), dp(8));
         reload.setFocusable(true); reload.setClickable(true); Pointer.hover(reload); reload.setDefaultFocusHighlightEnabled(false);
         reload.setBackground(new MainActivity.Glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
@@ -110,7 +111,7 @@ public class StoreActivity extends Activity {
         root.addView(reload, rp);
 
         TextView cfg = new TextView(this);
-        cfg.setText("Cambiar ID de Sheet"); cfg.setTextSize(15); cfg.setTextColor(Color.WHITE); cfg.setTypeface(Typeface.DEFAULT_BOLD);
+        cfg.setText(Tr.t("Cambiar ID de Sheet")); cfg.setTextSize(15); cfg.setTextColor(Color.WHITE); cfg.setTypeface(Typeface.DEFAULT_BOLD);
         cfg.setPadding(dp(18), dp(8), dp(18), dp(8));
         cfg.setFocusable(true); cfg.setClickable(true); Pointer.hover(cfg); cfg.setDefaultFocusHighlightEnabled(false);
         cfg.setBackground(new MainActivity.Glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
@@ -159,6 +160,49 @@ public class StoreActivity extends Activity {
         else registerReceiverCompat(f);
 
         load();
+        if (getIntent().getBooleanExtra("emucore", false)) installEmuCore();
+    }
+
+    // Botón "Instalar EmuCore" de Juegos: toma la última release pública y usa la descarga/instalación de la Biblioteca.
+    static final String EMUCORE_PKG = "com.dockly.emucore";
+    static final String EMUCORE_API = "https://api.github.com/repos/ryzyder/Dockly-EmuCore/releases/latest";
+    static final String EMUCORE_PREFIX = "https://github.com/ryzyder/Dockly-EmuCore/releases/download/";
+
+    void installEmuCore() {
+        final GlassDialog wait = new GlassDialog(this, "Dockly EmuCore").message(Tr.t("Buscando la última versión…")).progress().cancelable(true);
+        wait.show();
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(EMUCORE_API).openConnection();
+                c.setConnectTimeout(15000); c.setReadTimeout(20000);
+                c.setRequestProperty("Accept", "application/vnd.github+json");
+                c.setRequestProperty("User-Agent", "Dockly-Launcher");
+                if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+                StringBuilder sb = new StringBuilder();
+                try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(), "UTF-8"))) {
+                    char[] buf = new char[8192]; int n;
+                    while ((n = r.read(buf)) > 0 && sb.length() < 1000000) sb.append(buf, 0, n);
+                }
+                org.json.JSONObject j = new org.json.JSONObject(sb.toString());
+                org.json.JSONArray as = j.getJSONArray("assets");
+                final Item it = new Item();
+                for (int i = 0; i < as.length(); i++) {
+                    org.json.JSONObject a = as.getJSONObject(i);
+                    String url = a.optString("browser_download_url", "");
+                    if (a.optString("name", "").endsWith(".apk") && url.startsWith(EMUCORE_PREFIX)) {
+                        it.enlace = url;
+                        it.sha = a.optString("digest", "").replace("sha256:", "").trim().toLowerCase(Locale.ROOT);
+                        break;
+                    }
+                }
+                if (it.enlace.isEmpty()) throw new IOException(Tr.t("la versión publicada no incluye un APK"));
+                it.nombre = "Dockly EmuCore"; it.paquete = EMUCORE_PKG;
+                it.versionRaw = j.optString("tag_name", "");
+                h.post(() -> { wait.dismiss(); onItem(it); });
+            } catch (final Exception e) {
+                h.post(() -> { wait.dismiss(); new GlassDialog(this, Tr.t("No se pudo obtener EmuCore")).message(String.valueOf(e.getMessage())).cancelable(true).button(Tr.t("Cerrar"), null).show(); });
+            }
+        }).start();
     }
 
     @Override protected void onDestroy() {
@@ -172,16 +216,16 @@ public class StoreActivity extends Activity {
     void sheetDialog() {
         final EditText et = new EditText(this);
         et.setSingleLine(true); et.setText(prefs.getString("catalogUrl", ""));
-        et.setHint("ID de la hoja (o su enlace). «demo» = ejemplo");
-        new AlertDialog.Builder(this).setTitle("ID de Google Sheet del catálogo").setView(et)
-                .setPositiveButton("Guardar", (dlg, w) -> { prefs.edit().putString("catalogUrl", et.getText().toString().trim()).apply(); load(); })
-                .setNegativeButton("Cancelar", null).show();
+        et.setHint(Tr.t("ID de la hoja (o su enlace). «demo» = ejemplo"));
+        new AlertDialog.Builder(this).setTitle(Tr.t("ID de Google Sheet del catálogo")).setView(et)
+                .setPositiveButton(Tr.t("Guardar"), (dlg, w) -> { prefs.edit().putString("catalogUrl", et.getText().toString().trim()).apply(); load(); })
+                .setNegativeButton(Tr.t("Cancelar"), null).show();
     }
 
     /** Acepta: «demo», un ID de hoja, o cualquier URL de docs.google.com/spreadsheets. Devuelve la URL de exportación CSV. */
     static String catalogUrl(String in) {
         in = in == null ? "" : in.trim();
-        // ===== TEMPORAL (solo pruebas del autor): la clave 39945755 equivale al ID de su hoja. BORRAR ESTAS 2 LÍNEAS EN LA PRÓXIMA VERSIÓN. =====
+        // ===== TEMPORAL (solo pruebas del autor): la clave 39945755 equivale al ID de su hoja. BORRAR ESTAS 2 LÍNEAS EN LA VERSIÓN SIGUIENTE A LA 1.2.0. =====
         if (in.equals("39945755")) in = "1-dwUOvugQs_aA4jebay-RgfiT6ACopSHWPIYp9XAzPo";
         // ===== FIN TEMPORAL =====
         if (in.equals("demo")) return in;
@@ -216,15 +260,15 @@ public class StoreActivity extends Activity {
     }
     void load() {
         final String url = catalogUrl(prefs.getString("catalogUrl", ""));
-        if (url.isEmpty()) { statusText.setText("Falta el ID de Google Sheet (Opciones > Biblioteca: ID de Google Sheet)."); return; }
+        if (url.isEmpty()) { statusText.setText(Tr.t("Falta el ID de Google Sheet (Opciones > Biblioteca: ID de Google Sheet).")); return; }
         list.removeAllViews();
-        statusText.setText("Cargando catálogo…");
+        statusText.setText(Tr.t("Cargando catálogo…"));
         new Thread(() -> {
             try {
                 List<Item> res = url.equals("demo") ? demo() : parse(fetch(url));
                 h.post(() -> { items = res; render(); });
             } catch (Exception e) {
-                h.post(() -> { items = null; statusText.setText("No se pudo leer el catálogo: " + e.getMessage()); });
+                h.post(() -> { items = null; statusText.setText(Tr.t("No se pudo leer el catálogo: ") + e.getMessage()); });
             }
         }).start();
     }
@@ -266,14 +310,14 @@ public class StoreActivity extends Activity {
     static void noCache(HttpURLConnection c) { c.setUseCaches(false); c.setRequestProperty("Cache-Control", "no-cache"); }
 
     String fetch(String u) throws IOException {
-        if (!u.startsWith("https://")) throw new IOException("la URL debe empezar por https://");
+        if (!u.startsWith("https://")) throw new IOException(Tr.t("la URL debe empezar por https://"));
         HttpURLConnection c = (HttpURLConnection) new URL(fresh(u)).openConnection();
         noCache(c);
         c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setInstanceFollowRedirects(true);
         if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
         try (InputStream in = c.getInputStream(); ByteArrayOutputStream bo = new ByteArrayOutputStream()) {
             byte[] buf = new byte[8192]; int n; long tot = 0;
-            while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); tot += n; if (tot > 2_000_000) throw new IOException("catálogo demasiado grande"); }
+            while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); tot += n; if (tot > 2_000_000) throw new IOException(Tr.t("catálogo demasiado grande")); }
             return bo.toString("UTF-8");
         }
     }
@@ -307,11 +351,11 @@ public class StoreActivity extends Activity {
 
     List<Item> parse(String text) throws IOException {
         List<List<String>> rows = csv(text);
-        if (rows.isEmpty()) throw new IOException("catálogo vacío");
+        if (rows.isEmpty()) throw new IOException(Tr.t("catálogo vacío"));
         Map<String, Integer> col = new HashMap<>();
         for (int i = 0; i < rows.get(0).size(); i++) col.put(norm(rows.get(0).get(i)), i);
         if (!col.containsKey("nombre") || !col.containsKey("paquete") || !col.containsKey("enlace"))
-            throw new IOException("faltan columnas (nombre, paquete, enlace). ¿Está publicada la hoja como CSV?");
+            throw new IOException(Tr.t("faltan columnas (nombre, paquete, enlace). ¿Está publicada la hoja como CSV?"));
         List<Item> res = new ArrayList<>();
         for (int r = 1; r < rows.size(); r++) {
             List<String> row = rows.get(r);
@@ -348,9 +392,9 @@ public class StoreActivity extends Activity {
 
     void render() {
         list.removeAllViews();
-        statusText.setText(items.size() + " app(s) disponibles");
+        statusText.setText(items.size() + Tr.t(" app(s) disponibles"));
         if (items.isEmpty()) {
-            TextView t = new TextView(this); t.setText("El catálogo no tiene apps."); t.setTextColor(0xAAFFFFFF); t.setTextSize(16);
+            TextView t = new TextView(this); t.setText(Tr.t("El catálogo no tiene apps.")); t.setTextColor(0xAAFFFFFF); t.setTextSize(16);
             list.addView(t); return;
         }
         int widthDp = Math.round(rootW / d);
@@ -437,8 +481,8 @@ public class StoreActivity extends Activity {
                                  : new MainActivity.Glass(dp(R), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
             v.animate().scaleX(f ? 1.14f : 1f).scaleY(f ? 1.14f : 1f).setDuration(150).start();
             if (f) {
-                String info = it.nombre + (it.versionRaw.isEmpty() ? "" : "  ·  versión " + it.versionRaw);
-                String desc = it.descripcion.isEmpty() ? "Sin descripción." : it.descripcion;
+                String info = it.nombre + (it.versionRaw.isEmpty() ? "" : Tr.t("  ·  versión ") + it.versionRaw);
+                String desc = it.descripcion.isEmpty() ? Tr.t("Sin descripción.") : it.descripcion;
                 descBar.setText(info + "\n" + desc);
                 descBar.setVisibility(View.VISIBLE);
             }
@@ -488,13 +532,13 @@ public class StoreActivity extends Activity {
             Intent i = getPackageManager().getLeanbackLaunchIntentForPackage(it.paquete);
             if (i == null) i = getPackageManager().getLaunchIntentForPackage(it.paquete);
             if (i != null) startActivity(i);
-            else Toast.makeText(this, "Ya está instalada", Toast.LENGTH_SHORT).show();
+            else Toast.makeText(this, Tr.t("Ya está instalada"), Toast.LENGTH_SHORT).show();
             return;
         }
-        if (it.enlace.equals("demo")) { Toast.makeText(this, "Modo demo: no se descarga nada", Toast.LENGTH_LONG).show(); return; }
-        if (!it.enlace.startsWith("https://")) { Toast.makeText(this, "Solo se permiten enlaces https://", Toast.LENGTH_LONG).show(); return; }
+        if (it.enlace.equals("demo")) { Toast.makeText(this, Tr.t("Modo demo: no se descarga nada"), Toast.LENGTH_LONG).show(); return; }
+        if (!it.enlace.startsWith("https://")) { Toast.makeText(this, Tr.t("Solo se permiten enlaces https://"), Toast.LENGTH_LONG).show(); return; }
         if (!getPackageManager().canRequestPackageInstalls()) {
-            Toast.makeText(this, "Permite instalar apps desde «Dockly Launcher» y vuelve a intentarlo", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, Tr.t("Permite instalar apps desde «Dockly Launcher» y vuelve a intentarlo"), Toast.LENGTH_LONG).show();
             startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
             return;
         }
@@ -503,8 +547,8 @@ public class StoreActivity extends Activity {
 
     void download(final Item it) {
         cancelled = false;
-        progress = new GlassDialog(this, it.nombre).message("Descargando…").progress().cancelable(false)
-                .button("Cancelar", () -> cancelled = true);
+        progress = new GlassDialog(this, it.nombre).message(Tr.t("Descargando…")).progress().cancelable(false)
+                .button(Tr.t("Cancelar"), () -> cancelled = true);
         progress.show();
         new Thread(() -> {
             File out = new File(getCacheDir(), "dl_" + it.paquete + ".apk");
@@ -520,21 +564,21 @@ public class StoreActivity extends Activity {
                         if (cancelled) throw new IOException("cancelado");
                         fo.write(buf, 0, n); md.update(buf, 0, n); got += n;
                         int pct = total > 0 ? (int) (got * 100 / total) : -1;
-                        if (pct != lastPct) { lastPct = pct; final String m = pct >= 0 ? "Descargando… " + pct + " %" : "Descargando… " + (got / 1024) + " KB"; final int fp = pct; h.post(() -> { progress.setMessage(m); progress.setPercent(fp); }); }
+                        if (pct != lastPct) { lastPct = pct; final String m = pct >= 0 ? Tr.t("Descargando… ") + pct + " %" : Tr.t("Descargando… ") + (got / 1024) + " KB"; final int fp = pct; h.post(() -> { progress.setMessage(m); progress.setPercent(fp); }); }
                     }
                 }
                 StringBuilder hex = new StringBuilder();
                 for (byte x : md.digest()) hex.append(String.format("%02x", x));
-                if (!it.sha.isEmpty() && !hex.toString().equalsIgnoreCase(it.sha)) { out.delete(); throw new IOException("el hash SHA-256 no coincide: archivo rechazado"); }
+                if (!it.sha.isEmpty() && !hex.toString().equalsIgnoreCase(it.sha)) { out.delete(); throw new IOException(Tr.t("el hash SHA-256 no coincide: archivo rechazado")); }
                 try (InputStream chk = new FileInputStream(out)) {
-                    if (chk.read() != 'P' || chk.read() != 'K') { out.delete(); throw new IOException("el enlace no devuelve un APK (¿es un enlace de Drive con aviso?)"); }
+                    if (chk.read() != 'P' || chk.read() != 'K') { out.delete(); throw new IOException(Tr.t("el enlace no devuelve un APK (¿es un enlace de Drive con aviso?)")); }
                 }
-                h.post(() -> { progress.setMessage("Instalando…"); progress.setPercent(-1); });
+                h.post(() -> { progress.setMessage(Tr.t("Instalando…")); progress.setPercent(-1); });
                 install(out, it.paquete);
                 h.post(() -> progress.dismiss());
             } catch (final Exception e) {
                 out.delete();
-                h.post(() -> { progress.dismiss(); if (!cancelled) new GlassDialog(this, "No se pudo descargar").message(String.valueOf(e.getMessage())).cancelable(true).button("Cerrar", null).show(); });
+                h.post(() -> { progress.dismiss(); if (!cancelled) new GlassDialog(this, Tr.t("No se pudo descargar")).message(String.valueOf(e.getMessage())).cancelable(true).button(Tr.t("Cerrar"), null).show(); });
             }
         }).start();
     }

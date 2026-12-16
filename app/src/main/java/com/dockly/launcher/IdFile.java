@@ -52,7 +52,7 @@ final class IdFile {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             a.startActivityForResult(i, REQ);
         } catch (Exception e) {
-            Toast.makeText(a, "Este equipo no tiene selector de archivos", Toast.LENGTH_LONG).show();
+            Toast.makeText(a, Tr.t("Este equipo no tiene selector de archivos"), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -61,7 +61,7 @@ final class IdFile {
         if (req != REQ) return false;
         if (res == Activity.RESULT_OK && data != null && data.getData() != null) {
             String id = read(a.getContentResolver(), data.getData());
-            if (id == null) Toast.makeText(a, "El archivo no contiene un ID de hoja válido", Toast.LENGTH_LONG).show();
+            if (id == null) Toast.makeText(a, Tr.t("El archivo no contiene un ID de hoja válido"), Toast.LENGTH_LONG).show();
             else confirm(a, p, id, after);
         }
         return true;
@@ -90,7 +90,7 @@ final class IdFile {
             final String id = findOnVolumes();
             new Handler(Looper.getMainLooper()).post(() -> {
                 if (a.isFinishing()) return;
-                if (id == null) Toast.makeText(a, "USB detectada. Para importar un ID: Opciones > Biblioteca > Importar ID desde archivo", Toast.LENGTH_LONG).show();
+                if (id == null) Toast.makeText(a, Tr.t("USB detectada. Para importar un ID: Opciones > Biblioteca > Importar ID desde archivo"), Toast.LENGTH_LONG).show();
                 else if (!id.equals(p.getString("catalogUrl", "")) && !id.equals(p.getString("idsxIgnored", ""))) confirm(a, p, id, null);
             });
         }).start();
@@ -100,10 +100,10 @@ final class IdFile {
         if (asking) return;
         asking = true;
         String shown = id.length() > 40 ? id.substring(0, 18) + "…" + id.substring(id.length() - 10) : id;
-        new AlertDialog.Builder(a).setTitle("ID de hoja encontrado")
-            .setMessage(shown + "\n\n¿Usarlo para la Biblioteca y los Juegos? Cambia la hoja que usa Dockly.")
-            .setPositiveButton("Usar", (d, w) -> { p.edit().putString("catalogUrl", id).apply(); Toast.makeText(a, "Hoja configurada", Toast.LENGTH_SHORT).show(); if (after != null) after.run(); })
-            .setNegativeButton("Ahora no", (d, w) -> p.edit().putString("idsxIgnored", id).apply())
+        new AlertDialog.Builder(a).setTitle(Tr.t("ID de hoja encontrado"))
+            .setMessage(shown + Tr.t("\n\n¿Usarlo para la Biblioteca y los Juegos? Cambia la hoja que usa Dockly."))
+            .setPositiveButton(Tr.t("Usar"), (d, w) -> { p.edit().putString("catalogUrl", id).apply(); Toast.makeText(a, Tr.t("Hoja configurada"), Toast.LENGTH_SHORT).show(); if (after != null) after.run(); })
+            .setNegativeButton(Tr.t("Ahora no"), (d, w) -> p.edit().putString("idsxIgnored", id).apply())
             .setOnDismissListener(d -> asking = false).show();
     }
 }
