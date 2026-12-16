@@ -763,7 +763,8 @@ public class GamesActivity extends Activity {
         new Thread(() -> {
             try {
                 if (!url.startsWith("https://")) throw new IOException("la URL debe empezar por https://");
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                HttpURLConnection c = (HttpURLConnection) new URL(StoreActivity.fresh(url)).openConnection();
+                StoreActivity.noCache(c);
                 c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setInstanceFollowRedirects(true);
                 if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
                 java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
@@ -775,7 +776,7 @@ public class GamesActivity extends Activity {
                 if (rows.isEmpty()) throw new IOException("hoja vacía");
                 Map<String, Integer> col = new HashMap<>();
                 for (int i = 0; i < rows.get(0).size(); i++) col.put(StoreActivity.norm(rows.get(0).get(i)), i);
-                if (!col.containsKey("nombre") || !col.containsKey("sistema") || !col.containsKey("enlace")) throw new IOException("faltan columnas (nombre, sistema, enlace)");
+                if (!col.containsKey("nombre") || !col.containsKey("sistema") || !col.containsKey("enlace")) throw new IOException("no se encontró la pestaña «Juegos» con las columnas nombre, sistema y enlace");
                 final List<SheetItem> res = new ArrayList<>();
                 for (int r = 1; r < rows.size(); r++) {
                     List<String> row = rows.get(r);

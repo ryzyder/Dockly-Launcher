@@ -219,7 +219,8 @@ public class VideoActivity extends Activity {
     }
 
     static String get(String url, int cap) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection c = (HttpURLConnection) new URL(StoreActivity.fresh(url)).openConnection();
+        StoreActivity.noCache(c);
         c.setConnectTimeout(15000); c.setReadTimeout(25000); c.setInstanceFollowRedirects(true);
         if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
@@ -287,7 +288,7 @@ public class VideoActivity extends Activity {
                     if (!rows.isEmpty()) {
                         Map<String, Integer> col = new HashMap<>();
                         for (int i = 0; i < rows.get(0).size(); i++) col.put(StoreActivity.norm(rows.get(0).get(i)), i);
-                        if (col.containsKey("nombre") && col.containsKey("enlace")) {
+                        if (col.containsKey("nombre") && col.containsKey("enlace") && !col.containsKey("paquete")) {      // con «paquete» es la Biblioteca: no existe la pestaña Videos
                             for (int r = 1; r < rows.size(); r++) {
                                 List<String> row = rows.get(r);
                                 Item it = new Item();

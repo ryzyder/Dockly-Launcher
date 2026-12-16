@@ -242,9 +242,18 @@ public class StoreActivity extends Activity {
         return l;
     }
 
+    /** Evita la copia guardada de Google: añade un parámetro cambiante a las hojas y pide no usar caché. */
+    static String fresh(String u) {
+        if (u.startsWith("https://docs.google.com/")) return u + (u.contains("?") ? "&" : "?") + "_=" + System.currentTimeMillis();
+        return u;
+    }
+
+    static void noCache(HttpURLConnection c) { c.setUseCaches(false); c.setRequestProperty("Cache-Control", "no-cache"); }
+
     String fetch(String u) throws IOException {
         if (!u.startsWith("https://")) throw new IOException("la URL debe empezar por https://");
-        HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+        HttpURLConnection c = (HttpURLConnection) new URL(fresh(u)).openConnection();
+        noCache(c);
         c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setInstanceFollowRedirects(true);
         if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
         try (InputStream in = c.getInputStream(); ByteArrayOutputStream bo = new ByteArrayOutputStream()) {
