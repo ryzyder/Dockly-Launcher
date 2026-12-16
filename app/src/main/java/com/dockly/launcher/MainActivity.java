@@ -358,6 +358,7 @@ public class MainActivity extends Activity {
         final boolean wifi = ch.equals("wifi");
         final boolean gear = ch.equals("\u2699");
         final boolean opts = ch.equals("opts");
+        final boolean games = ch.equals("games");
         return new Drawable() {
             final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             { p.setColor(Color.WHITE); p.setTextAlign(android.graphics.Paint.Align.CENTER); p.setTextSize(dp(40)); }
@@ -373,6 +374,18 @@ public class MainActivity extends Activity {
                     }
                     p.setStyle(android.graphics.Paint.Style.FILL);
                     c.drawCircle(cx, cy - r.width() * 0.02f, r.width() * 0.07f, p);
+                } else if (games) {
+                    // mando: cuerpo redondeado, cruceta a la izquierda y dos botones a la derecha
+                    float cx = r.centerX(), cy = r.centerY(), w = r.width() * 0.40f, hh = r.height() * 0.24f;
+                    p.setStyle(android.graphics.Paint.Style.STROKE);
+                    p.setStrokeWidth(Math.max(2f, r.width() * 0.07f)); p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                    c.drawRoundRect(new android.graphics.RectF(cx - w, cy - hh, cx + w, cy + hh), hh, hh, p);
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    float dx = cx - w * 0.52f, s = hh * 0.48f, t = hh * 0.17f;
+                    c.drawRect(dx - s, cy - t, dx + s, cy + t, p);
+                    c.drawRect(dx - t, cy - s, dx + t, cy + s, p);
+                    c.drawCircle(cx + w * 0.40f, cy - hh * 0.22f, hh * 0.20f, p);
+                    c.drawCircle(cx + w * 0.62f, cy + hh * 0.22f, hh * 0.20f, p);
                 } else if (opts) {
                     p.setStyle(android.graphics.Paint.Style.STROKE);
                     p.setStrokeWidth(Math.max(2f, r.width() * 0.08f)); p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
@@ -470,6 +483,8 @@ public class MainActivity extends Activity {
     void buildSystem() {
         computeGrid();
         sysRow.removeAllViews();
+        if (prefs.getBoolean("gamesTile", true))
+            sysRow.addView(tile(glyph("games"), null, 0xFF7A3FB5, "Juegos", false, () -> start(new Intent(this, GamesActivity.class)), null));
         if (!prefs.getStringSet("hidden", Collections.<String>emptySet()).isEmpty()) {
             sysRow.addView(tile(glyph("\u21BA"), null, 0xFF5A6B85, "Mostrar apps ocultas", false, () -> {
                 prefs.edit().remove("hidden").apply();
@@ -944,6 +959,15 @@ public class MainActivity extends Activity {
             return u.isEmpty() ? "sin configurar" : (u.length() > 14 ? u.substring(0, 12) + "…" : u);
         }, () -> catalogUrlDialog(false), false));
         addCat("Biblioteca", lib);
+
+        List<Row> gm = new ArrayList<>();
+        gm.add(new Row("Abrir juegos", "Tus copias, emuladores y carátulas", () -> "", () -> start(new Intent(this, GamesActivity.class)), true));
+        final boolean gt = prefs.getBoolean("gamesTile", true), aa = prefs.getBoolean("autoArt", true);
+        gm.add(new Row("Acceso en la pantalla de inicio", "Muestra el icono de Juegos junto a tus apps", () -> gt ? "ACTIVADO" : "desactivado",
+            () -> { prefs.edit().putBoolean("gamesTile", !gt).apply(); buildSystem(); }, false));
+        gm.add(new Row("Buscar carátulas automáticamente", "Descarga portadas públicas (libretro) por el nombre del archivo", () -> aa ? "ACTIVADO" : "desactivado",
+            () -> prefs.edit().putBoolean("autoArt", !aa).apply(), false));
+        addCat("Juegos", gm);
 
         List<Row> net = new ArrayList<>();
         net.add(new Row("Información de red", "Conexión, IP y estado", () -> "", this::networkInfo, false));
