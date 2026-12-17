@@ -86,6 +86,7 @@ public class VideoActivity extends Activity {
     volatile boolean destroyed;
     volatile int valGen; String baseStatus = "";
     View bodyView, topBar;
+    LinearLayout barRow;
     int lastListIdx = 0, visTotal = 0;
     Bar valBar; TextView cancelPill; volatile Set<String> currentDead = new HashSet<>();
     static final Map<String, long[]> probed = new java.util.concurrent.ConcurrentHashMap<>();      // url -> {hora, 1 viva / 0 caída}
@@ -162,9 +163,11 @@ public class VideoActivity extends Activity {
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
         clp.setMargins(dp(10), 0, 0, 0);
         bar.addView(cancelPill, clp);
+        for (int i = 0; i < bar.getChildCount(); i++) { View v = bar.getChildAt(i); if (v.isFocusable()) v.setOnKeyListener(this::navBar); }
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         bp.setMargins(0, dp(14), dp(44), 0);
         root.addView(bar, bp);
+        barRow = bar;
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
@@ -726,9 +729,33 @@ public class VideoActivity extends Activity {
         if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
         int n = groupCol.getChildCount(), i = groupCol.indexOfChild(v);
         if (code == KeyEvent.KEYCODE_DPAD_DOWN && i == n - 1) { groupCol.getChildAt(0).requestFocus(); return true; }
-        if (code == KeyEvent.KEYCODE_DPAD_UP && i == 0) { groupCol.getChildAt(n - 1).requestFocus(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_UP) { if (i == 0) focusBar(); else groupCol.getChildAt(i - 1).requestFocus(); return true; }
         if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { focusList(); return true; }
         if (code == KeyEvent.KEYCODE_DPAD_LEFT) return true;
+        return false;
+    }
+
+    /** Barra de arriba (+ Lista/Video, Mis listas/videos, Actualizar, Validar): alcanzable con arriba desde el primer grupo. */
+    List<View> barPills() {
+        List<View> l = new ArrayList<>();
+        if (barRow == null) return l;
+        for (int i = 0; i < barRow.getChildCount(); i++) {
+            View v = barRow.getChildAt(i);
+            if (v.isFocusable() && v.getVisibility() == View.VISIBLE) l.add(v);
+        }
+        return l;
+    }
+
+    void focusBar() { List<View> l = barPills(); if (!l.isEmpty()) l.get(0).requestFocus(); }
+
+    boolean navBar(View v, int code, KeyEvent ev) {
+        if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+        List<View> l = barPills(); int i = l.indexOf(v), n = l.size();
+        if (i < 0 || n == 0) return false;
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT) { if (i > 0) l.get(i - 1).requestFocus(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { if (i < n - 1) l.get(i + 1).requestFocus(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_UP) return true;
+        if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusGroup(); return true; }
         return false;
     }
 

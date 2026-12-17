@@ -64,6 +64,7 @@ public class GamesActivity extends Activity {
     SharedPreferences prefs; float d;
     final Handler h = new Handler(Looper.getMainLooper());
     int gridCols = 3;
+    LinearLayout barRow;
     FrameLayout root; TextView status; LinearLayout sysCol, grid; ScrollView gridScroll;
     List<Games.Game> games = new ArrayList<>();
     String cur = "all"; int shown = 48;
@@ -121,7 +122,8 @@ public class GamesActivity extends Activity {
         sp.setMargins(dp(56), dp(62), 0, 0);
         root.addView(status, sp);
 
-        LinearLayout bar = new LinearLayout(this);
+        barRow = new LinearLayout(this);
+        LinearLayout bar = barRow;
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setClipChildren(false); bar.setClipToPadding(false);
         bar.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -139,6 +141,7 @@ public class GamesActivity extends Activity {
         bar.addView(pill(Tr.t("Carátulas"), () -> startArt(true)));
         bar.addView(space());
         bar.addView(pill(Tr.t("Emuladores"), this::emulatorsInfo));
+        for (int i = 0; i < bar.getChildCount(); i++) { View v = bar.getChildAt(i); if (v.isFocusable()) v.setOnKeyListener(this::navBar); }
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         bp.setMargins(0, dp(14), dp(44), 0);
         root.addView(bar, bp);
@@ -265,7 +268,7 @@ public class GamesActivity extends Activity {
         if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
         int n = sysCol.getChildCount(), i = sysCol.indexOfChild(v);
         if (code == KeyEvent.KEYCODE_DPAD_DOWN) { sysCol.getChildAt((i + 1) % n).requestFocus(); return true; }
-        if (code == KeyEvent.KEYCODE_DPAD_UP) { sysCol.getChildAt((i - 1 + n) % n).requestFocus(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_UP) { if (i == 0) focusBar(); else sysCol.getChildAt(i - 1).requestFocus(); return true; }
         if (code == KeyEvent.KEYCODE_DPAD_LEFT) return true;
         if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
             if (grid.getChildCount() > 0) { View f = grid.getChildAt(0); if (f instanceof LinearLayout && ((LinearLayout) f).getChildCount() > 0) f = ((LinearLayout) f).getChildAt(0); f.requestFocus(); }
@@ -303,11 +306,33 @@ public class GamesActivity extends Activity {
             return true;
         }
         if (code == KeyEvent.KEYCODE_DPAD_UP) {
-            if (i - cols >= 0) cards.get(i - cols).requestFocus();
-            else if (more != null) more.requestFocus();
-            else cards.get(Math.min(n - 1, ((n - 1) / cols) * cols + i % cols)).requestFocus();
+            if (i - cols >= 0) cards.get(i - cols).requestFocus(); else focusBar();
             return true;
         }
+        return false;
+    }
+
+    /** Barra de arriba (+ Carpeta, Escanear, Carátulas, Emuladores...): alcanzable con arriba desde la primera fila. */
+    List<View> barPills() {
+        List<View> l = new ArrayList<>();
+        if (barRow == null) return l;
+        for (int i = 0; i < barRow.getChildCount(); i++) {
+            View v = barRow.getChildAt(i);
+            if (v.isFocusable() && v.getVisibility() == View.VISIBLE) l.add(v);
+        }
+        return l;
+    }
+
+    void focusBar() { List<View> l = barPills(); if (!l.isEmpty()) l.get(0).requestFocus(); }
+
+    boolean navBar(View v, int code, KeyEvent ev) {
+        if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+        List<View> l = barPills(); int i = l.indexOf(v), n = l.size();
+        if (i < 0 || n == 0) return false;
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT) { if (i > 0) l.get(i - 1).requestFocus(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { if (i < n - 1) l.get(i + 1).requestFocus(); return true; }
+        if (code == KeyEvent.KEYCODE_DPAD_UP) return true;
+        if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusSys(); return true; }
         return false;
     }
 
