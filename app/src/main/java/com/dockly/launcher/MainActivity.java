@@ -59,35 +59,144 @@ public class MainActivity extends Activity {
 
     /** Cristal estilo iOS: relleno translúcido, borde de luz degradado y brillo superior. */
     static class Glass extends Drawable {
-        final float radius, stroke; final int fillTop, fillBottom; final boolean strong;
+        /** Estilo de cristal (Opciones > Apariencia): 0 = simple (rapido, para cajas lentas), 1 = normal, 2 = intenso. */
+        static int level = 1;
+        static void init(android.content.SharedPreferences prefs) { level = Math.max(0, Math.min(2, prefs.getInt("glass", 1))); }
+
+        /** Copia pequeña y difuminada del fondo: cada pieza de cristal dibuja su trozo (desenfoque real, sin RenderEffect, vale desde Android 8). */
+        static android.graphics.Bitmap frost;
+        static final int FW = 192, FH = 108;
+        static final android.graphics.Paint frostPaint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+
+        static void capture(android.graphics.drawable.Drawable bd) {
+            if (level == 0 || bd == null) { frost = null; return; }
+            android.graphics.Rect old = bd.copyBounds();
+            try {
+                android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(FW, FH, android.graphics.Bitmap.Config.ARGB_8888);
+                bd.setBounds(0, 0, FW, FH);
+                bd.draw(new android.graphics.Canvas(bm));
+                blur(bm, 3); blur(bm, 3);
+                frost = bm;
+                android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
+                cm.setSaturation(level == 2 ? 1.8f : 1.45f);
+                frostPaint.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
+            } catch (Throwable t) { frost = null; }
+            finally { bd.setBounds(old); }
+        }
+
+        /** Desenfoque de caja (horizontal + vertical) sobre el bitmap pequeño. */
+        static void blur(android.graphics.Bitmap bm, int r) {
+            int w = bm.getWidth(), h = bm.getHeight();
+            int[] px = new int[w * h], tmp = new int[w * h];
+            bm.getPixels(px, 0, w, 0, 0, w, h);
+            for (int pass = 0; pass < 2; pass++) {
+                int[] src = pass == 0 ? px : tmp, dst = pass == 0 ? tmp : px;
+                int len = pass == 0 ? w : h, lines = pass == 0 ? h : w, step = pass == 0 ? 1 : w, lineStep = pass == 0 ? w : 1;
+                for (int ln = 0; ln < lines; ln++) {
+                    int base = ln * lineStep;
+                    for (int i = 0; i < len; i++) {
+                        int sr = 0, sg = 0, sb = 0, n = 0;
+                        for (int k = -r; k <= r; k++) {
+                            int j = Math.max(0, Math.min(len - 1, i + k));
+                            int c = src[base + j * step];
+                            sr += (c >> 16) & 255; sg += (c >> 8) & 255; sb += c & 255; n++;
+                        }
+                        dst[base + i * step] = 0xFF000000 | ((sr / n) << 16) | ((sg / n) << 8) | (sb / n);
+                    }
+                }
+            }
+            bm.setPixels(px, 0, w, 0, 0, w, h);
+        }
+
+        /** Foco con resorte (rebote suave estilo cristal liquido); en modo simple, la animacion lineal de siempre. */
+        static void pop(View v, boolean f, float scale) {
+            if (level == 0) { v.animate().scaleX(f ? scale : 1f).scaleY(f ? scale : 1f).setDuration(150).start(); return; }
+            v.animate().scaleX(f ? scale : 1f).scaleY(f ? scale : 1f).setDuration(f ? 280 : 200)
+                    .setInterpolator(f ? new android.view.animation.OvershootInterpolator(1.7f) : new android.view.animation.DecelerateInterpolator()).start();
+        }
+
+        final float radius, stroke; final int fillTop, fillBottom; final boolean strong; final int lv = level;
         final android.graphics.Paint pf = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         final android.graphics.Paint pb = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         final android.graphics.Paint ps = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Paint pg = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Paint pr = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         final android.graphics.RectF rf = new android.graphics.RectF();
+        final android.graphics.RectF ri = new android.graphics.RectF();
+        final android.graphics.Rect src = new android.graphics.Rect();
+        final android.graphics.Path clip = new android.graphics.Path();
+        final int[] loc = new int[2];
         Glass(float radius, float stroke, int fillTop, int fillBottom, boolean strong) {
             this.radius = radius; this.stroke = stroke; this.fillTop = fillTop; this.fillBottom = fillBottom; this.strong = strong;
             pb.setStyle(android.graphics.Paint.Style.STROKE); pb.setStrokeWidth(stroke);
+            pr.setStyle(android.graphics.Paint.Style.STROKE); pr.setStrokeWidth(stroke * 1.4f);
         }
         @Override protected void onBoundsChange(android.graphics.Rect b) {
             float w = b.width(), h = b.height();
             pf.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.bottom, fillTop, fillBottom, android.graphics.Shader.TileMode.CLAMP));
-            int hi = strong ? 0xFFFFFFFF : 0xCCFFFFFF, lo = strong ? 0x66FFFFFF : 0x22FFFFFF;
+            int hi = strong ? 0xFFFFFFFF : (lv == 2 ? 0xEEFFFFFF : 0xCCFFFFFF), lo = strong ? 0x66FFFFFF : 0x22FFFFFF;
             pb.setShader(new android.graphics.LinearGradient(b.left, b.top, b.right, b.bottom,
-                    new int[]{hi, lo, 0x11FFFFFF, strong ? 0xAAFFFFFF : 0x77FFFFFF},
+                    new int[]{hi, lo, 0x11FFFFFF, strong ? 0xAAFFFFFF : (lv == 2 ? 0x99FFFFFF : 0x77FFFFFF)},
                     new float[]{0f, 0.35f, 0.7f, 1f}, android.graphics.Shader.TileMode.CLAMP));
-            ps.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.top + h * 0.55f,
-                    strong ? 0x55FFFFFF : 0x38FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+            if (lv == 0) {
+                ps.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.top + h * 0.55f,
+                        strong ? 0x55FFFFFF : 0x38FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+                return;
+            }
+            // reflejo curvo desde la esquina superior izquierda, como la luz sobre un cristal abombado
+            int sh = strong ? 0x50FFFFFF : (lv == 2 ? 0x38FFFFFF : 0x24FFFFFF);
+            ps.setShader(new android.graphics.RadialGradient(b.left + w * 0.20f, b.top - h * 0.15f, Math.max(w, h) * 0.75f,
+                    new int[]{sh, sh & 0x00FFFFFF | ((sh >>> 24) / 3 << 24), 0x00FFFFFF}, new float[]{0f, 0.45f, 1f},
+                    android.graphics.Shader.TileMode.CLAMP));
+            // luz refractada que sube desde el borde inferior (da grosor al cristal)
+            pg.setShader(new android.graphics.LinearGradient(0, b.bottom, 0, b.bottom - h * 0.40f,
+                    strong ? 0x40FFFFFF : (lv == 2 ? 0x34FFFFFF : 0x22FFFFFF), 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+            // aro interior tenue en la esquina opuesta a la luz
+            pr.setShader(new android.graphics.LinearGradient(b.left, b.top, b.right, b.bottom,
+                    new int[]{0x00FFFFFF, 0x00FFFFFF, lv == 2 ? 0x44FFFFFF : 0x2CFFFFFF},
+                    new float[]{0f, 0.55f, 1f}, android.graphics.Shader.TileMode.CLAMP));
         }
         @Override public void draw(android.graphics.Canvas c) {
             android.graphics.Rect b = getBounds();
             float in = stroke / 2f;
             rf.set(b.left + in, b.top + in, b.right - in, b.bottom - in);
             float rr = Math.min(radius, Math.min(rf.width(), rf.height()) / 2f);
+            boolean frosted = false;
+            if (lv > 0 && frost != null && (fillTop >>> 24) > 0 && getCallback() instanceof View) {
+                View v = (View) getCallback();
+                View rv = v.getRootView();
+                int W = rv.getWidth(), H = rv.getHeight();
+                if (W > 0 && H > 0 && b.width() > 2 && b.height() > 2) {
+                    v.getLocationInWindow(loc);
+                    float fx = FW / (float) W, fy = FH / (float) H;
+                    src.set(Math.round(loc[0] * fx), Math.round(loc[1] * fy), Math.round((loc[0] + b.width()) * fx), Math.round((loc[1] + b.height()) * fy));
+                    src.intersect(0, 0, FW, FH);
+                    if (src.width() > 0 && src.height() > 0) {
+                        clip.rewind(); clip.addRoundRect(rf, rr, rr, android.graphics.Path.Direction.CW);
+                        int sc = c.save();
+                        c.clipPath(clip);
+                        c.drawBitmap(frost, src, b, frostPaint);
+                        c.drawColor(lv == 2 ? 0x1CFFFFFF : 0x14FFFFFF);   // velo claro del cristal esmerilado
+                        c.restoreToCount(sc);
+                        frosted = true;
+                    }
+                }
+            }
+            pf.setAlpha(frosted ? (lv == 2 ? 120 : 150) : 255);
             c.drawRoundRect(rf, rr, rr, pf);
-            int sv = c.save();
-            c.clipRect(b.left, b.top, b.right, b.top + b.height() * 0.55f);
-            c.drawRoundRect(rf, rr, rr, ps);
-            c.restoreToCount(sv);
+            if (lv == 0) {   // modo simple: el reflejo de siempre (termina en transparente justo donde se recorta)
+                int sv = c.save();
+                c.clipRect(b.left, b.top, b.right, b.top + b.height() * 0.55f);
+                c.drawRoundRect(rf, rr, rr, ps);
+                c.restoreToCount(sv);
+            } else {         // sin recortes: ambos brillos se desvanecen solos, sin linea divisoria
+                c.drawRoundRect(rf, rr, rr, ps);
+                c.drawRoundRect(rf, rr, rr, pg);
+                float g = stroke * 1.6f;
+                ri.set(rf.left + g, rf.top + g, rf.right - g, rf.bottom - g);
+                float r2 = Math.max(0f, rr - g);
+                if (ri.width() > 4 && ri.height() > 4) c.drawRoundRect(ri, r2, r2, pr);
+            }
             c.drawRoundRect(rf, rr, rr, pb);
         }
         @Override public void setAlpha(int a) { }
@@ -103,13 +212,14 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         d = getResources().getDisplayMetrics().density;
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
+        Glass.init(prefs);
         uses = getSharedPreferences("uses", MODE_PRIVATE);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackground(makeBackdrop());
 
-        // barra superior (arriba a la derecha): Wi-Fi, Ajustes y hora
+        // barra superior (arriba a la derecha): ajustes de Dockly, ajustes de Android, Wi-Fi y hora
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -120,9 +230,9 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams ndp = new FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP | Gravity.RIGHT);
         ndp.topMargin = dp(3); ndp.rightMargin = dp(3);
         ((FrameLayout) wb).addView(netDot, ndp);
-        top.addView(wb);
         top.addView(topButton("opts", 0xFF6A5ACD, this::optionsMenu));
         top.addView(topButton("\u2699", 0xFF5A6B85, () -> start(new Intent(Settings.ACTION_SETTINGS))));
+        top.addView(wb);
         TextClock clk = new TextClock(this);
         clk.setFormat24Hour("HH:mm"); clk.setFormat12Hour("h:mm");
         clk.setTextColor(Color.WHITE); clk.setTextSize(16); clk.setTypeface(Typeface.DEFAULT_BOLD);
@@ -327,9 +437,9 @@ public class MainActivity extends Activity {
         t.addView(card, new LinearLayout.LayoutParams(dp(TW), dp(TH)));
         t.setDefaultFocusHighlightEnabled(false);
 
+        t.setDefaultFocusHighlightEnabled(false);
         t.setOnFocusChangeListener((v, f) -> {
-            v.animate().scaleX(f ? 1.2f : 1f).scaleY(f ? 1.2f : 1f)
-                    .setDuration(150).start();
+            Glass.pop(v, f, 1.2f);
             lb.animate().alpha(f ? 1f : 0f).setDuration(150).start();
             if (f) {
                 if (Integer.valueOf(0).equals(v.getTag())) sv.smoothScrollTo(0, 0);
@@ -493,10 +603,11 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(46), dp(34));
         lp.rightMargin = dp(12);
         card.setLayoutParams(lp);
+        card.setDefaultFocusHighlightEnabled(false);
         card.setOnFocusChangeListener((v, f) -> {
             card.setForeground(f ? new Glass(dp(R), dp(2.5f), 0x00FFFFFF, 0x00FFFFFF, true)
                                  : new Glass(dp(R), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
-            v.animate().scaleX(f ? 1.2f : 1f).scaleY(f ? 1.2f : 1f).setDuration(150).start();
+            Glass.pop(v, f, 1.2f);
             if (f) sv.smoothScrollTo(0, 0);
         });
         card.setOnClickListener(v -> click.run());
@@ -827,6 +938,7 @@ public class MainActivity extends Activity {
             TextView r = text(items[i], 18, Color.WHITE, true);
             r.setPadding(dp(16), dp(12), dp(16), dp(12));
             r.setFocusable(true); r.setClickable(true); Pointer.hover(r); r.setDefaultFocusHighlightEnabled(false);
+            r.setDefaultFocusHighlightEnabled(false);
             r.setOnFocusChangeListener((v, f) -> {
                 v.setBackground(f ? new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null);
                 if (f) v.requestRectangleOnScreen(new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight()), false);
@@ -1017,6 +1129,10 @@ public class MainActivity extends Activity {
         final int bl = prefs.getInt("blur", 1);
         look.add(new Row(Tr.t("Difuminado del fondo"), Tr.t("Más difuminado = fondo más suave y oscuro"), () -> bl == 0 ? "bajo" : bl == 1 ? "medio" : "alto",
             () -> { prefs.edit().putInt("blur", (bl + 1) % 3).apply(); applyTheme(); }, false));
+        final int gl = prefs.getInt("glass", 1);
+        look.add(new Row(Tr.t("Estilo de cristal"), Tr.t("Simple = más rápido en equipos lentos; Intenso = más brillo y relieve"),
+            () -> gl == 0 ? Tr.t("simple") : gl == 1 ? "normal" : Tr.t("intenso"),
+            () -> { prefs.edit().putInt("glass", (gl + 1) % 3).apply(); Glass.init(prefs); recreate(); }, false));
         addCat(Tr.t("Apariencia"), look);
 
         List<Row> home = new ArrayList<>();
@@ -1193,6 +1309,7 @@ public class MainActivity extends Activity {
             tv.setPadding(dp(18), dp(12), dp(18), dp(12));
             tv.setFocusable(true); tv.setClickable(true); Pointer.hover(tv);
             tv.setBackground(i == pcSel ? new Glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
+            tv.setDefaultFocusHighlightEnabled(false);
             tv.setOnFocusChangeListener((v, f) -> {
                 if (f) v.requestRectangleOnScreen(new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight()), false);
                 if (f && panelRebuilding) v.setBackground(new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true));
@@ -1265,6 +1382,7 @@ public class MainActivity extends Activity {
                 row.addView(vt);
             }
             row.setFocusable(true); row.setClickable(true); Pointer.hover(row);
+            row.setDefaultFocusHighlightEnabled(false);
             row.setOnFocusChangeListener((v, f) -> {
                 if (f) v.requestRectangleOnScreen(new android.graphics.Rect(0, -dp(24), v.getWidth(), v.getHeight() + dp(24)), false);
                 v.setBackground(f ? new Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null);

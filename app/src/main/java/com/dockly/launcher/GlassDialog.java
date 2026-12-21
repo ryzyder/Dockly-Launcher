@@ -107,6 +107,7 @@ final class GlassDialog {
         b.setGravity(Gravity.CENTER);
         b.setFocusable(true); b.setClickable(true); Pointer.hover(b); b.setDefaultFocusHighlightEnabled(false);
         b.setBackground(new MainActivity.Glass(dp(14), dp(1.2f), 0x22FFFFFF, 0x10FFFFFF, false));
+        b.setDefaultFocusHighlightEnabled(false);
         b.setOnFocusChangeListener((v, f) -> v.setBackground(f
                 ? new MainActivity.Glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true)
                 : new MainActivity.Glass(dp(14), dp(1.2f), 0x22FFFFFF, 0x10FFFFFF, false)));

@@ -79,6 +79,7 @@ public class StoreActivity extends Activity {
         super.onCreate(b);
         d = getResources().getDisplayMetrics().density;
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
+        MainActivity.Glass.init(prefs);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackground(Themes.make(getFilesDir(), prefs, null));
@@ -100,10 +101,11 @@ public class StoreActivity extends Activity {
         reload.setPadding(dp(18), dp(8), dp(18), dp(8));
         reload.setFocusable(true); reload.setClickable(true); Pointer.hover(reload); reload.setDefaultFocusHighlightEnabled(false);
         reload.setBackground(new MainActivity.Glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
+        reload.setDefaultFocusHighlightEnabled(false);
         reload.setOnFocusChangeListener((v, f) -> {
             v.setBackground(f ? new MainActivity.Glass(dp(40), dp(2.5f), 0x66FFFFFF, 0x30FFFFFF, true)
                               : new MainActivity.Glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
-            v.animate().scaleX(f ? 1.1f : 1f).scaleY(f ? 1.1f : 1f).setDuration(150).start();
+            MainActivity.Glass.pop(v, f, 1.1f);
         });
         reload.setOnClickListener(v -> load());
         FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT);
@@ -115,10 +117,11 @@ public class StoreActivity extends Activity {
         cfg.setPadding(dp(18), dp(8), dp(18), dp(8));
         cfg.setFocusable(true); cfg.setClickable(true); Pointer.hover(cfg); cfg.setDefaultFocusHighlightEnabled(false);
         cfg.setBackground(new MainActivity.Glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
+        cfg.setDefaultFocusHighlightEnabled(false);
         cfg.setOnFocusChangeListener((v, f) -> {
             v.setBackground(f ? new MainActivity.Glass(dp(40), dp(2.5f), 0x66FFFFFF, 0x30FFFFFF, true)
                               : new MainActivity.Glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
-            v.animate().scaleX(f ? 1.1f : 1f).scaleY(f ? 1.1f : 1f).setDuration(150).start();
+            MainActivity.Glass.pop(v, f, 1.1f);
         });
         cfg.setOnClickListener(v -> sheetDialog());
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT);
@@ -473,10 +476,11 @@ public class StoreActivity extends Activity {
 
         card.setForeground(new MainActivity.Glass(dp(R), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
         card.setFocusable(true); card.setClickable(true); Pointer.hover(card); card.setDefaultFocusHighlightEnabled(false);
+        card.setDefaultFocusHighlightEnabled(false);
         card.setOnFocusChangeListener((v, f) -> {
             card.setForeground(f ? new MainActivity.Glass(dp(R), dp(2.5f), 0x00FFFFFF, 0x00FFFFFF, true)
                                  : new MainActivity.Glass(dp(R), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
-            v.animate().scaleX(f ? 1.14f : 1f).scaleY(f ? 1.14f : 1f).setDuration(150).start();
+            MainActivity.Glass.pop(v, f, 1.14f);
             if (f) {
                 String info = it.nombre + (it.versionRaw.isEmpty() ? "" : Tr.t("  ·  versión ") + it.versionRaw);
                 String desc = it.descripcion.isEmpty() ? Tr.t("Sin descripción.") : it.descripcion;

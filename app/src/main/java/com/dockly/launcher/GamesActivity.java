@@ -71,7 +71,7 @@ public class GamesActivity extends Activity {
     volatile boolean busy, stopArt, destroyed;
     final ExecutorService pool = Executors.newFixedThreadPool(2);
     static final LruCache<String, Bitmap> mem = new LruCache<>(60);
-    File lib; TextView dlAll, emuBtn;
+    File lib; List<File> libs = new ArrayList<>(); TextView dlAll, emuBtn;
 
     static class SheetItem { String name, sys, url, file, sha; Games.Game g; }
     List<SheetItem> sheet = null; String sheetMsg = "";
@@ -94,20 +94,114 @@ public class GamesActivity extends Activity {
         t.setPadding(dp(16), dp(8), dp(16), dp(8));
         t.setFocusable(true); t.setClickable(true); Pointer.hover(t); t.setDefaultFocusHighlightEnabled(false);
         t.setBackground(glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
+        t.setDefaultFocusHighlightEnabled(false);
         t.setOnFocusChangeListener((v, f) -> {
             v.setBackground(f ? glass(dp(40), dp(2.5f), 0x66FFFFFF, 0x30FFFFFF, true) : glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
-            v.animate().scaleX(f ? 1.08f : 1f).scaleY(f ? 1.08f : 1f).setDuration(150).start();
+            MainActivity.Glass.pop(v, f, 1.08f);
         });
         t.setOnClickListener(v -> click.run());
         return t;
     }
 
+    /** Carpetas gestionadas por Dockly (interna y externas) y la de descargas según el ajuste. */
+    void refreshLibs() {
+        libs = GameProvider.roots(this);
+        lib = GameProvider.root(this);
+        for (File f : libs) f.mkdirs();
+    }
+
+    boolean inLibs(String path) {
+        for (File f : libs) if (path.startsWith(f.getAbsolutePath())) return true;
+        return false;
+    }
+
+    /** Memorias extraíbles conectadas (SD/USB): {ruta raíz, UUID}. Vacío si no hay ninguna. */
+    List<String[]> removableVolumes() {
+        List<String[]> out = new ArrayList<>();
+        try {
+            android.os.storage.StorageManager sm = (android.os.storage.StorageManager) getSystemService(STORAGE_SERVICE);
+            for (android.os.storage.StorageVolume v : sm.getStorageVolumes()) {
+                if (!v.isRemovable() || v.isPrimary() || !android.os.Environment.MEDIA_MOUNTED.equals(v.getState())) continue;
+                String uuid = v.getUuid();
+                if (uuid == null) continue;
+                out.add(new String[]{"/storage/" + uuid, uuid});
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    static final String[] ROM_DIRS = {"roms", "ROMs", "Roms", "ROM", "juegos", "Juegos", "games", "Games"};
+
+    /** Carpeta de ROM en la raíz de una memoria externa (la primera que exista), o null. */
+    File romDirOf(String root) {
+        for (String n : ROM_DIRS) { File d = new File(root, n); if (d.isDirectory()) return d; }
+        return null;
+    }
+
+    boolean hasTreeFor(String uuid) {
+        for (String t : prefs.getStringSet("gameTrees", new HashSet<String>())) {
+            try { if (DocumentsContract.getTreeDocumentId(Uri.parse(t)).startsWith(uuid + ":")) return true; } catch (Exception ignored) { }
+        }
+        return false;
+    }
+
+    /** Android 11+: no se puede leer la carpeta roms de la memoria externa sin permiso; se ofrece elegirla una sola vez por unidad. */
+    void offerExternal() {
+        if (android.os.Build.VERSION.SDK_INT < 29 || offering) return;
+        Set<String> asked = new HashSet<>(prefs.getStringSet("extAsked", new HashSet<String>()));
+        for (String[] v : removableVolumes()) {
+            if (asked.contains(v[1]) || hasTreeFor(v[1])) continue;
+            if (android.os.Build.VERSION.SDK_INT < 30 && romDirOf(v[0]) != null) continue;   // Android 10: se lee directo
+            offering = true;
+            asked.add(v[1]); prefs.edit().putStringSet("extAsked", asked).apply();
+            final String uuid = v[1];
+            new AlertDialog.Builder(this).setTitle(Tr.t("Memoria externa detectada"))
+                .setMessage(Tr.t("Se conectó una memoria externa. ¿Quieres usar la carpeta roms de esa memoria? Se abrirá el selector de carpetas en esa unidad."))
+                .setPositiveButton(Tr.t("Elegir carpeta"), (dlg, w) -> {
+                    offering = false;
+                    try {
+                        for (android.os.storage.StorageVolume sv : ((android.os.storage.StorageManager) getSystemService(STORAGE_SERVICE)).getStorageVolumes()) {
+                            if (uuid.equals(sv.getUuid())) {
+                                startActivityForResult(sv.createOpenDocumentTreeIntent().addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION), REQ_TREE);
+                                return;
+                            }
+                        }
+                    } catch (Exception e) { addFolder(); }
+                })
+                .setNegativeButton(Tr.t("Ahora no"), (dlg, w) -> offering = false)
+                .setOnCancelListener(dlg -> offering = false).show();
+            return;
+        }
+    }
+
+    /** Ajuste: guardar las descargas en la memoria interna o en la externa. */
+    void storageDialog() {
+        final List<File> rs = GameProvider.roots(this);
+        if (rs.size() < 2) {
+            new AlertDialog.Builder(this).setTitle(Tr.t("Guardar descargas"))
+                .setMessage(Tr.t("No hay memoria externa conectada. Los juegos se guardan en:\n") + rs.get(0).getAbsolutePath())
+                .setPositiveButton(Tr.t("Cerrar"), null).show();
+            return;
+        }
+        final boolean ext = prefs.getBoolean("dlExternal", false);
+        new AlertDialog.Builder(this).setTitle(Tr.t("Guardar descargas en"))
+            .setItems(new String[]{(ext ? "" : "✓ ") + Tr.t("Memoria interna"), (ext ? "✓ " : "") + Tr.t("Memoria externa")}, (dlg, w) -> {
+                prefs.edit().putBoolean("dlExternal", w == 1).apply();
+                refreshLibs();
+                Toast.makeText(this, Tr.t("Descargas en: ") + lib.getAbsolutePath(), Toast.LENGTH_LONG).show();
+            }).show();
+    }
+
+    boolean offering;
+
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         d = getResources().getDisplayMetrics().density;
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
-        lib = GameProvider.root(this);
-        lib.mkdirs();
+        MainActivity.Glass.init(prefs);
+        refreshLibs();
 
         root = new FrameLayout(this);
         root.setClipChildren(false);
@@ -131,6 +225,8 @@ public class GamesActivity extends Activity {
         bar.addView(emuBtn);
         bar.addView(space());
         bar.addView(pill(Tr.t("+ Carpeta"), this::addFolder));
+        bar.addView(space());
+        bar.addView(pill(Tr.t("Almacenamiento"), this::storageDialog));
         bar.addView(space());
         dlAll = pill(Tr.t("Descargar todo"), this::downloadAll);
         dlAll.setVisibility(View.GONE);
@@ -183,7 +279,11 @@ public class GamesActivity extends Activity {
         scanAll();                                   // recoge lo que haya en la carpeta de Dockly y en las carpetas añadidas
     }
 
-    @Override protected void onResume() { super.onResume(); refreshEmuBtn(); }
+    @Override protected void onResume() {
+        super.onResume();
+        refreshEmuBtn();
+        if (lib != null) { refreshLibs(); offerExternal(); }
+    }
 
     // El botón "Instalar EmuCore" solo se ve mientras EmuCore no está instalado.
     void refreshEmuBtn() {
@@ -254,6 +354,7 @@ public class GamesActivity extends Activity {
         tv.setPadding(dp(16), dp(11), dp(16), dp(11));
         tv.setFocusable(true); tv.setClickable(true); Pointer.hover(tv); tv.setDefaultFocusHighlightEnabled(false);
         tv.setBackground(id.equals(cur) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
+        tv.setDefaultFocusHighlightEnabled(false);
         tv.setOnFocusChangeListener((v, f) -> {
             if (f) { if (!id.equals(cur)) select(id); v.setBackground(glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true)); }
             else v.setBackground(id.equals(cur) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
@@ -438,9 +539,10 @@ public class GamesActivity extends Activity {
         }
         c.setOnKeyListener(this::navCard);
         c.setForeground(glass(dp(14), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
+        c.setDefaultFocusHighlightEnabled(false);
         c.setOnFocusChangeListener((v, f) -> {
             ((FrameLayout) v).setForeground(f ? glass(dp(14), dp(2.5f), 0x00FFFFFF, 0x00FFFFFF, true) : glass(dp(14), dp(1.2f), 0x00FFFFFF, 0x00FFFFFF, false));
-            v.animate().scaleX(f ? 1.06f : 1f).scaleY(f ? 1.06f : 1f).setDuration(150).start();
+            MainActivity.Glass.pop(v, f, 1.06f);
             v.setTranslationZ(f ? dp(8) : 0);      // por encima de las vecinas sin cambiarlas de orden
         });
         final SheetItem rem = remoteOf(g);
@@ -724,7 +826,14 @@ public class GamesActivity extends Activity {
         status.setText(Tr.t("Buscando juegos…"));
         new Thread(() -> {
             List<Games.Game> res = new ArrayList<>();
-            walkFiles(lib, new ArrayList<String>(), res, 0, true);                          // carpeta gestionada por Dockly
+            for (File l : libs) walkFiles(l, new ArrayList<String>(), res, 0, true);        // carpetas gestionadas por Dockly (interna y externas)
+            for (String[] v : removableVolumes()) {                                         // Android 10 o menos: carpeta roms de la SD/USB, directa
+                File rd = android.os.Build.VERSION.SDK_INT < 30 ? romDirOf(v[0]) : null;
+                if (rd != null && (android.os.Build.VERSION.SDK_INT < 23 || checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED)) {
+                    List<String> fl = new ArrayList<>(); fl.add(rd.getName());
+                    walkFiles(rd, fl, res, 0, false);
+                }
+            }
             for (String t : prefs.getStringSet("gameTrees", new HashSet<String>())) {
                 try { Uri u = Uri.parse(t); walkTree(u, DocumentsContract.getTreeDocumentId(u), new ArrayList<String>(), res, 0); } catch (Exception ignored) { }
             }
@@ -737,6 +846,11 @@ public class GamesActivity extends Activity {
             for (Games.Game g : games) old.put(g.key(), g);
             Set<String> seen = new HashSet<>();
             List<Games.Game> uniq = new ArrayList<>();
+            Set<String> have = new HashSet<>();
+            for (Games.Game g : res) have.add(g.key());
+            for (Games.Game g : games) {            // memoria externa desconectada: se conservan sus juegos para cuando vuelva
+                if (!have.contains(g.key()) && g.path.startsWith("/storage/") && !g.path.startsWith("/storage/emulated/") && !volumeMounted(g.path)) res.add(g);
+            }
             for (Games.Game g : res) {
                 if (!seen.add(g.key())) continue;
                 Games.Game o = old.get(g.key());
@@ -753,6 +867,12 @@ public class GamesActivity extends Activity {
                 if (prefs.getBoolean("autoArt", true) && !games.isEmpty()) startArt(false);
             });
         }).start();
+    }
+
+    /** ¿Está conectada la unidad de /storage/<id>/...? */
+    static boolean volumeMounted(String path) {
+        String[] p = path.split("/");
+        return p.length > 2 && new File("/storage/" + p[2]).exists();
     }
 
     // ---------- emuladores ----------
@@ -828,6 +948,9 @@ public class GamesActivity extends Activity {
     }
 
     void launch(Games.Game g) {
+        if (g.path.startsWith("/storage/") && !g.path.startsWith("/storage/emulated/") && !volumeMounted(g.path)) {
+            Toast.makeText(this, Tr.t("La memoria externa de este juego no está conectada"), Toast.LENGTH_LONG).show(); return;
+        }
         Games.Sys s = Games.sys(g.sys);
         String[] pc = chosen(s);
         if (pc == null) { noEmulator(s); return; }
@@ -880,7 +1003,7 @@ public class GamesActivity extends Activity {
             h.post(() -> { Toast.makeText(this, r ? Tr.t("Carátula encontrada") : Tr.t("No se encontró carátula"), Toast.LENGTH_SHORT).show(); if (r) select(cur); });
         }));
         final File f = g.path.isEmpty() ? null : new File(g.path);
-        final boolean managed = f != null && f.getAbsolutePath().startsWith(lib.getAbsolutePath());
+        final boolean managed = f != null && inLibs(f.getAbsolutePath());
         if (managed) { names.add(Tr.t("Eliminar archivo de la carpeta de Dockly")); acts.add(() -> confirmDelete(g, f)); }
         names.add(Tr.t("Quitar de la lista")); acts.add(() -> { games.remove(g); Games.save(getFilesDir(), games); refreshSystems(); select(cur); });
         names.add(Tr.t("Cancelar")); acts.add(() -> { });
@@ -894,7 +1017,10 @@ public class GamesActivity extends Activity {
     }
 
     // ---------- lista de la hoja (misma hoja que la Biblioteca, pestaña «Juegos») ----------
-    File fileFor(SheetItem it) { return new File(new File(lib, it.sys), it.file); }
+    File fileFor(SheetItem it) {
+        for (File l : libs) { File f = new File(new File(l, it.sys), it.file); if (f.exists()) return f; }
+        return new File(new File(lib, it.sys), it.file);
+    }
 
     /** Misma hoja que la Biblioteca (si no hay una propia): lee la pestaña llamada «Juegos». Con #gid= se respeta la pestaña indicada. */
     String gamesUrl() {
@@ -998,7 +1124,7 @@ public class GamesActivity extends Activity {
         dlg.show();
         new Thread(() -> {
             File dir = new File(lib, it.sys); dir.mkdirs();
-            File out = fileFor(it), tmp = new File(out.getPath() + ".part");
+            File out = new File(dir, it.file), tmp = new File(out.getPath() + ".part");
             String err = null;
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(it.url).openConnection();

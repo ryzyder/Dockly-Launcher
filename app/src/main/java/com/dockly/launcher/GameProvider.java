@@ -15,10 +15,21 @@ import java.util.List;
 public class GameProvider extends ContentProvider {
     static final String AUTH = "com.dockly.launcher.games";
 
+    /** Todas las carpetas gestionadas: la del almacenamiento interno y la de cada memoria externa conectada (SD/USB). */
+    static List<File> roots(android.content.Context c) {
+        List<File> out = new java.util.ArrayList<>();
+        File[] ds = c.getExternalFilesDirs("games");
+        if (ds != null) for (File d : ds) if (d != null) out.add(d);
+        if (out.isEmpty()) out.add(new File(c.getFilesDir(), "games"));
+        return out;
+    }
+
+    /** Carpeta donde se guardan las descargas: la de la memoria externa si el usuario lo eligió y hay una conectada. */
     static File root(android.content.Context c) {
-        File d = c.getExternalFilesDir("games");
-        if (d == null) d = new File(c.getFilesDir(), "games");
-        return d;
+        List<File> rs = roots(c);
+        if (rs.size() > 1 && c.getSharedPreferences("launcher", android.content.Context.MODE_PRIVATE).getBoolean("dlExternal", false))
+            return rs.get(1);
+        return rs.get(0);
     }
 
     static Uri uriFor(String sys, String file) {
@@ -29,11 +40,13 @@ public class GameProvider extends ContentProvider {
         List<String> seg = u.getPathSegments();
         if (seg.size() != 3 || !"f".equals(seg.get(0))) throw new FileNotFoundException();
         try {
-            File base = root(getContext()).getCanonicalFile();
-            File f = new File(new File(base, seg.get(1)), seg.get(2)).getCanonicalFile();
-            if (!f.getPath().startsWith(base.getPath() + File.separator) || !f.isFile()) throw new FileNotFoundException();
-            return f;
-        } catch (java.io.IOException e) { throw new FileNotFoundException(); }
+            for (File r : roots(getContext())) {
+                File base = r.getCanonicalFile();
+                File f = new File(new File(base, seg.get(1)), seg.get(2)).getCanonicalFile();
+                if (f.getPath().startsWith(base.getPath() + File.separator) && f.isFile()) return f;
+            }
+        } catch (java.io.IOException e) { /* sin archivo */ }
+        throw new FileNotFoundException();
     }
 
     @Override public boolean onCreate() { return true; }

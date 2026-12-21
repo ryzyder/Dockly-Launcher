@@ -61,6 +61,12 @@ final class Themes {
 
     /** Igual, pero con un tema concreto (vista previa sin guardarlo). */
     static Drawable make(java.io.File filesDir, android.content.SharedPreferences prefs, Bitmap cached, String forceId) {
+        Drawable d = build(filesDir, prefs, cached, forceId);
+        MainActivity.Glass.capture(d);   // el cristal toma prestado un reflejo difuminado de este fondo
+        return d;
+    }
+
+    private static Drawable build(java.io.File filesDir, android.content.SharedPreferences prefs, Bitmap cached, String forceId) {
         String id = forceId != null ? forceId : prefs.getString("theme", "midnight");
         if ("ocean".equals(id)) id = "ocean_night";
         if (isScene(id)) return new Scene(id, prefs.getBoolean("anim", true), prefs.getInt("blur", 1));

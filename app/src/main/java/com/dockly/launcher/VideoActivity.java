@@ -110,9 +110,10 @@ public class VideoActivity extends Activity {
         t.setPadding(dp(16), dp(8), dp(16), dp(8));
         t.setFocusable(true); t.setClickable(true); Pointer.hover(t); t.setDefaultFocusHighlightEnabled(false);
         t.setBackground(glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
+        t.setDefaultFocusHighlightEnabled(false);
         t.setOnFocusChangeListener((v, f) -> {
             v.setBackground(f ? glass(dp(40), dp(2.5f), 0x66FFFFFF, 0x30FFFFFF, true) : glass(dp(40), dp(1.2f), 0x40FFFFFF, 0x18FFFFFF, false));
-            v.animate().scaleX(f ? 1.08f : 1f).scaleY(f ? 1.08f : 1f).setDuration(150).start();
+            MainActivity.Glass.pop(v, f, 1.08f);
         });
         t.setOnClickListener(v -> click.run());
         return t;
@@ -125,6 +126,7 @@ public class VideoActivity extends Activity {
         super.onCreate(b);
         d = getResources().getDisplayMetrics().density;
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
+        MainActivity.Glass.init(prefs);
         tv = getIntent().getBooleanExtra("tv", false);
         favs = new HashSet<>(prefs.getStringSet("tvFav", new HashSet<String>()));
         hiddenUrls = new HashSet<>(prefs.getStringSet(tv ? "tvHidden" : "videoHidden", new HashSet<String>()));
@@ -692,6 +694,7 @@ public class VideoActivity extends Activity {
         tv.setPadding(dp(16), dp(11), dp(16), dp(11));
         tv.setFocusable(true); tv.setClickable(true); Pointer.hover(tv); tv.setDefaultFocusHighlightEnabled(false);
         tv.setBackground(id.equals(cur) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
+        tv.setDefaultFocusHighlightEnabled(false);
         tv.setOnFocusChangeListener((v, f) -> {
             if (f) { if (!id.equals(cur)) select(id); v.setBackground(glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true)); }
             else v.setBackground(id.equals(cur) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
@@ -910,6 +913,7 @@ public class VideoActivity extends Activity {
             row.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
             row.setTag(it);
             row.setFocusable(true); row.setClickable(true); Pointer.hover(row); row.setDefaultFocusHighlightEnabled(false);
+            row.setDefaultFocusHighlightEnabled(false);
             row.setOnFocusChangeListener((v, f) -> {
                 v.setBackground(f ? glass(dp(14), dp(2.5f), 0x30FFFFFF, 0x18FFFFFF, true) : null);
                 if (f) { lastListIdx = idx; ensureListLogos(idx); }
@@ -1062,6 +1066,7 @@ public class VideoActivity extends Activity {
             row.setFocusable(true); row.setClickable(true); Pointer.hover(row); row.setDefaultFocusHighlightEnabled(false);
             row.setBackground(i == playIdx ? glass(dp(14), dp(1f), 0x33FFFFFF, 0x1AFFFFFF, false) : null);
             final boolean cur2 = i == playIdx;
+            row.setDefaultFocusHighlightEnabled(false);
             row.setOnFocusChangeListener((v, f) -> {
                 v.setBackground(f ? glass(dp(14), dp(2.5f), 0x40FFFFFF, 0x20FFFFFF, true) : (cur2 ? glass(dp(14), dp(1f), 0x33FFFFFF, 0x1AFFFFFF, false) : null));
                 if (f) ensureLogos(idx);
