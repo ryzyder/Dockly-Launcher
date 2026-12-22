@@ -735,12 +735,20 @@ public class MainActivity extends Activity {
     }
 
     /** Cuando la ficha recibe el foco, el fondo ambiental cambia según la app (pkg == null: lo apaga). */
+    String ambPkg; int ambColor;
+
     void trackFocus(View v, final String pkg, final int color) {
         final View.OnFocusChangeListener old = v.getOnFocusChangeListener();
         v.setOnFocusChangeListener((view, f) -> {
             if (old != null) old.onFocusChange(view, f);
-            if (f && ambient != null) { if (pkg == null) ambient.clear(); else ambient.focus(pkg, color); }
+            if (f && ambient != null) { ambPkg = pkg; ambColor = color; if (pkg == null) ambient.clear(); else ambient.focus(pkg, color); }
         });
+    }
+
+    /** Vuelve a pintar el fondo de la ficha enfocada (tras asignar o quitar fondos). */
+    void refreshAmbient() {
+        if (ambient == null) return;
+        if (ambPkg == null) ambient.clear(); else ambient.focus(ambPkg, ambColor);
     }
 
     // ---------- clave de TMDB (la pone el propio usuario) ----------
@@ -945,9 +953,84 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------- fondos propios por app (hasta 5; se usan cuando la app no tiene fondos de película) ----------
+    String bgPkg;
+
+    void clearAppBg(String pkg) {
+        File[] old = new File(getFilesDir(), "appbg/" + pkg).listFiles();
+        if (old != null) for (File f : old) f.delete();
+    }
+
+    void pickAppBg(String pkg) {
+        bgPkg = pkg;
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 87);
+            Toast.makeText(this, Tr.t("Elige imágenes (máx. 5 por app): las nuevas reemplazan a las más antiguas"), Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            openInternalPicker();          // equipos sin selector del sistema
+        }
+    }
+
+    void openInternalPicker() {
+        if (!ImagePicker.hasPermission(this)) { requestPermissions(new String[]{ImagePicker.permission()}, ImagePicker.REQ_PERM); return; }
+        ImagePicker.show(this, Tr.t("Fondos de esta app"), Ambient.MAX_OWN, this::saveAppBgUris);
+    }
+
+    @Override public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(req, perms, results);
+        if (req == ImagePicker.REQ_PERM) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) openInternalPicker();
+            else new AlertDialog.Builder(this).setTitle(Tr.t("Fondos de esta app"))
+                .setMessage(Tr.t("Sin permiso para leer imágenes no se pueden elegir fondos. Puedes concederlo en Ajustes de Android → Apps → permisos."))
+                .setPositiveButton(Tr.t("Entendido"), null).show();
+        }
+    }
+
+    void saveAppBgs(Intent data) {
+        List<android.net.Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        saveAppBgUris(uris);
+    }
+
+    void saveAppBgUris(List<android.net.Uri> uris) {
+        File dir = new File(getFilesDir(), "appbg/" + bgPkg); dir.mkdirs();
+        int saved = 0;
+        List<File> fresh = new ArrayList<>();
+        for (android.net.Uri u : uris) {
+            if (saved >= Ambient.MAX_OWN) break;
+            try (InputStream in = getContentResolver().openInputStream(u)) {
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384]; int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                byte[] raw = bo.toByteArray();
+                BitmapFactory.Options o = new BitmapFactory.Options(); o.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
+                BitmapFactory.Options o2 = new BitmapFactory.Options();
+                o2.inSampleSize = Math.max(1, o.outWidth / 1280);
+                Bitmap bm = BitmapFactory.decodeByteArray(raw, 0, raw.length, o2);
+                if (bm == null) continue;
+                File f = new File(dir, "wall." + System.currentTimeMillis() + "_" + saved + ".jpg");
+                try (FileOutputStream fo = new FileOutputStream(f)) { bm.compress(Bitmap.CompressFormat.JPEG, 88, fo); }
+                fresh.add(f); saved++;
+            } catch (Exception ignored) { }
+        }
+        if (saved == 0) { Toast.makeText(this, Tr.t("No se pudo usar esa imagen"), Toast.LENGTH_LONG).show(); return; }
+        // límite de 5: si se pasa, se reemplazan las más antiguas
+        File[] all = dir.listFiles((d, nm) -> nm.endsWith(".jpg"));
+        if (all != null && all.length > Ambient.MAX_OWN) {
+            Arrays.sort(all, (x, y) -> Long.compare(x.lastModified(), y.lastModified()));
+            for (int i = 0; i < all.length - Ambient.MAX_OWN; i++) all[i].delete();
+        }
+        refreshAmbient();
+        Toast.makeText(this, saved + Tr.t(" fondo(s) guardados"), Toast.LENGTH_SHORT).show();
+    }
+
     @android.annotation.SuppressLint("ThreadConstraint")
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == 87 && res == RESULT_OK && data != null && bgPkg != null) { saveAppBgs(data); return; }
         if (IdFile.result(this, prefs, req, res, data, this::optionsMenu)) return;
         if (req == 89 && res == RESULT_OK && data != null && data.getData() != null) { saveWallpaper(data); return; }
         if (req == 88 && res == RESULT_OK && data != null && data.getData() != null && coverPkg != null) {
@@ -1044,6 +1127,10 @@ public class MainActivity extends Activity {
         names.add(Tr.t("Elegir carátula…")); acts.add(() -> pickCover(pkg));
         if (new File(getFilesDir(), "cover_" + pkg + ".png").exists()) {
             names.add(Tr.t("Quitar carátula")); acts.add(() -> { new File(getFilesDir(), "cover_" + pkg + ".png").delete(); buildApps(); });
+        }
+        names.add(Tr.t("Asignar fondo…")); acts.add(() -> pickAppBg(pkg));
+        if (!Ambient.ownBgs(this, pkg).isEmpty()) {
+            names.add(Tr.t("Quitar fondos de esta app")); acts.add(() -> { clearAppBg(pkg); refreshAmbient(); });
         }
         if (!pkg.equals(getPackageName())) {
             names.add(Tr.t("Eliminar / borrar datos…"));

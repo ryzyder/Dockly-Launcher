@@ -99,8 +99,10 @@ final class Ambient {
         if (m == 2 && prov != null && !key().isEmpty()) {
             List<File> f = cached(prov);
             if (!f.isEmpty()) { playImages(prov, f); stale(prov); return; }
-            refresh(prov, token);          // aún sin imágenes: mientras tanto, el color
+            refresh(prov, token);          // aún sin imágenes: mientras tanto, el fondo propio o el color
         }
+        List<File> own = pkg == null ? new ArrayList<File>() : ownBgs(ctx, pkg);
+        if (!own.isEmpty()) { playImages(pkg.hashCode(), own); return; }
         showColor(pkg == null ? 0 : color);
     }
 
@@ -143,7 +145,7 @@ final class Ambient {
     }
 
     private void playImages(final int prov, List<File> f) {
-        if (showingProvider == prov && !files.isEmpty()) { scheduleRotation(); return; }   // ya se está mostrando esta plataforma
+        if (showingProvider == prov && !files.isEmpty()) { if (files.size() > 1) scheduleRotation(); return; }   // ya se está mostrando esta plataforma
         showingProvider = prov;
         files = f;
         idx = (int) (System.currentTimeMillis() / 1000 % f.size());
@@ -171,7 +173,7 @@ final class Ambient {
                 in.animate().scaleX(1.08f).scaleY(1.08f).setDuration(12000).setInterpolator(new android.view.animation.LinearInterpolator()).start();
                 out.animate().alpha(0f).setDuration(900).start();
                 front = 1 - front;
-                scheduleRotation();
+                if (files.size() > 1) scheduleRotation();
             });
         });
     }
@@ -258,6 +260,24 @@ final class Ambient {
             c.setConnectTimeout(8000); c.setReadTimeout(8000);
             int code = c.getResponseCode(); c.disconnect(); return code;
         } catch (Exception e) { return -1; }
+    }
+
+    static final int MAX_OWN = 5;
+
+    /** Fondos propios de una app (hasta 5, rotan solos): los elegidos desde su menú, o archivos «paquete.jpg», «paquete_2.jpg»… en la carpeta «backgrounds». */
+    static List<File> ownBgs(Context c, String pkg) {
+        List<File> l = new ArrayList<>();
+        File[] fs = new File(c.getFilesDir(), "appbg/" + pkg).listFiles((d, n) -> n.endsWith(".jpg"));
+        if (fs != null) { Arrays.sort(fs); l.addAll(Arrays.asList(fs)); }
+        if (l.isEmpty()) {
+            File dir = c.getExternalFilesDir("backgrounds");
+            File[] ex = dir == null ? null : dir.listFiles((d, n) -> {
+                String m = n.toLowerCase(Locale.US);
+                return n.startsWith(pkg) && (m.endsWith(".jpg") || m.endsWith(".jpeg") || m.endsWith(".png") || m.endsWith(".webp"));
+            });
+            if (ex != null) { Arrays.sort(ex); for (File f : ex) if (l.size() < MAX_OWN) l.add(f); }
+        }
+        return l;
     }
 
     /** Borra las imágenes guardadas. */

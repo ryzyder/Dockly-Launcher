@@ -356,6 +356,22 @@ final class Tr {
     {"Importar clave", "Import key", "Importar chave"},
     {"Copia un archivo tmdb.txt con tu clave en la carpeta:\n", "Copy a tmdb.txt file with your key to the folder:\n", "Copie um arquivo tmdb.txt com sua chave para a pasta:\n"},
     {"Los fondos de películas se descargan de TMDB solo si activas la función con tu propia clave. Las marcas e imágenes pertenecen a sus dueños.", "Movie backdrops are downloaded from TMDB only if you enable the feature with your own key. Brands and images belong to their owners.", "Os fundos de filmes são baixados do TMDB somente se você ativar o recurso com sua própria chave. Marcas e imagens pertencem aos seus donos."},
+    {"Fondos de esta app…", "Backgrounds for this app…", "Fundos deste app…"},
+    {"Fondos de esta app", "Backgrounds for this app", "Fundos deste app"},
+    {"Quitar fondos de esta app", "Remove this app's backgrounds", "Remover fundos deste app"},
+    {"Elige hasta 5 imágenes: pasarán solas", "Pick up to 5 images: they will rotate", "Escolha até 5 imagens: elas passam sozinhas"},
+    {" fondo(s) guardados", " background(s) saved", " fundo(s) salvos"},
+    {"Este equipo no tiene selector de imágenes.\n\nCopia imágenes (16:9, PNG o JPG) con el nombre:\n", "This device has no image picker.\n\nCopy images (16:9, PNG or JPG) named:\n", "Este aparelho não tem seletor de imagens.\n\nCopie imagens (16:9, PNG ou JPG) com o nome:\n"},
+    {".jpg, ", ".jpg, ", ".jpg, "},
+    {"Asignar fondo…", "Assign background…", "Atribuir fundo…"},
+    {"Elige imágenes (máx. 5 por app): las nuevas reemplazan a las más antiguas", "Pick images (max. 5 per app): new ones replace the oldest", "Escolha imagens (máx. 5 por app): as novas substituem as mais antigas"},
+    {"Aceptar", "Accept", "Aceitar"},
+    {"No hay imágenes en este equipo ni en el pendrive", "No images on this device or the USB drive", "Não há imagens neste aparelho nem no pendrive"},
+    {"Elige una carpeta", "Pick a folder", "Escolha uma pasta"},
+    {"Buscando imágenes…", "Looking for images…", "Procurando imagens…"},
+    {"OK marca o desmarca (máx. ", "OK selects or deselects (max. ", "OK marca ou desmarca (máx. "},
+    {"). Atrás vuelve a las carpetas", "). Back returns to the folders", "). Voltar volta às pastas"},
+    {"Sin permiso para leer imágenes no se pueden elegir fondos. Puedes concederlo en Ajustes de Android → Apps → permisos.", "Without permission to read images, backgrounds can't be chosen. You can grant it in Android Settings → Apps → permissions.", "Sem permissão para ler imagens não é possível escolher fundos. Você pode concedê-la em Ajustes do Android → Apps → permissões."},
 };
 
     private static HashMap<String, String> en, pt;
