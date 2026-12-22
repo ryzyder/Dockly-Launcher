@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     ScrollView sv;
     LinearLayout content, topBar;
     FrameLayout rootView;
+    Ambient ambient;
 
 
     /** Cristal estilo iOS: relleno translúcido, borde de luz degradado y brillo superior. */
@@ -218,6 +219,8 @@ public class MainActivity extends Activity {
 
         FrameLayout root = new FrameLayout(this);
         root.setBackground(makeBackdrop());
+        ambient = new Ambient(this, prefs);
+        root.addView(ambient.view(), new FrameLayout.LayoutParams(-1, -1));
 
         // barra superior (arriba a la derecha): ajustes de Dockly, ajustes de Android, Wi-Fi y hora
         LinearLayout top = new LinearLayout(this);
@@ -243,6 +246,7 @@ public class MainActivity extends Activity {
         cp.topMargin = dp(20); cp.rightMargin = dp(44);
         root.addView(top, cp);
         topBar = top;
+        for (int i = 0; i < top.getChildCount(); i++) trackFocus(top.getChildAt(i), null, 0);
 
         notice = text("", 16, 0xFFFFD27F, true);
         FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
@@ -640,6 +644,7 @@ public class MainActivity extends Activity {
             sysRow.addView(tile(glyph("games"), null, 0xFF7A3FB5, Tr.t("Juegos"), false, () -> start(new Intent(this, GamesActivity.class)), null));
         if (prefs.getBoolean("libTile", true))
             sysRow.addView(tile(glyph("lib"), null, 0xFF1D6FB8, Tr.t("Biblioteca"), false, this::openLibrary, null));
+        for (int i = 0; i < sysRow.getChildCount(); i++) trackFocus(sysRow.getChildAt(i), null, 0);
         if (!prefs.getStringSet("hidden", Collections.<String>emptySet()).isEmpty()) {
             sysRow.addView(tile(glyph("\u21BA"), null, 0xFF5A6B85, Tr.t("Mostrar apps ocultas"), false, () -> {
                 prefs.edit().remove("hidden").apply();
@@ -715,6 +720,7 @@ public class MainActivity extends Activity {
             View tv = tile(ic, bn, dominant(ic), lbl, pkg.equals(def), () -> launch(pkg),
                     () -> appMenu(pkg, lbl));
             tv.setTag(cur == dockRow ? 0 : 1);
+            trackFocus(tv, pkg, dominant(ic));
             cur.addView(tv);
         }
         for (int i = -1; i < appsRow.getChildCount(); i++) {
@@ -726,6 +732,57 @@ public class MainActivity extends Activity {
         }
         if (apps.isEmpty()) dockRow.addView(text(Tr.t("No hay aplicaciones instaladas"), 16, 0xAAFFFFFF, false));
         if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
+    }
+
+    /** Cuando la ficha recibe el foco, el fondo ambiental cambia según la app (pkg == null: lo apaga). */
+    void trackFocus(View v, final String pkg, final int color) {
+        final View.OnFocusChangeListener old = v.getOnFocusChangeListener();
+        v.setOnFocusChangeListener((view, f) -> {
+            if (old != null) old.onFocusChange(view, f);
+            if (f && ambient != null) { if (pkg == null) ambient.clear(); else ambient.focus(pkg, color); }
+        });
+    }
+
+    // ---------- clave de TMDB (la pone el propio usuario) ----------
+    void tmdbKeyDialog() {
+        final EditText et = new EditText(this);
+        et.setSingleLine(true); et.setText(prefs.getString("tmdbKey", ""));
+        et.setHint(Tr.t("Clave API de TMDB (32 caracteres)"));
+        new AlertDialog.Builder(this).setTitle(Tr.t("Clave de TMDB")).setView(et)
+            .setMessage(Tr.t("Crea una cuenta gratuita en themoviedb.org → Ajustes → API (uso personal) y pega aquí tu clave. Se guarda solo en este equipo."))
+            .setPositiveButton(Tr.t("Guardar"), (dlg, w) -> saveTmdbKey(et.getText().toString().trim()))
+            .setNegativeButton(Tr.t("Cancelar"), null).show();
+    }
+
+    void saveTmdbKey(final String k) {
+        prefs.edit().putString("tmdbKey", k).apply();
+        if (k.isEmpty()) { optionsMenu(); return; }
+        new Thread(() -> {
+            final int code = Ambient.testKey(k);
+            runOnUiThread(() -> {
+                Toast.makeText(this, code == 200 ? Tr.t("Clave válida") : code == 401 ? Tr.t("TMDB rechaza esa clave") : Tr.t("No se pudo comprobar la clave (¿sin Internet?)"), Toast.LENGTH_LONG).show();
+                if (code == 401) prefs.edit().remove("tmdbKey").apply();
+                if (code == 200 && prefs.getInt("ambient", 1) != 2) prefs.edit().putInt("ambient", 2).apply();
+                optionsMenu();
+            });
+        }).start();
+    }
+
+    void importTmdbKey() {
+        File f = new File(getExternalFilesDir(null), "tmdb.txt");
+        String k = f.exists() ? Ambient.keyFromFile(f) : null;
+        if (k == null) {
+            new AlertDialog.Builder(this).setTitle(Tr.t("Importar clave"))
+                .setMessage(Tr.t("Copia un archivo tmdb.txt con tu clave en la carpeta:\n") + f.getParent())
+                .setPositiveButton(Tr.t("Entendido"), null).show();
+        } else saveTmdbKey(k);
+    }
+
+    void tmdbAbout() {
+        new AlertDialog.Builder(this).setTitle("TMDB")
+            .setMessage("This product uses the TMDB API but is not endorsed or certified by TMDB.\n\nWatch provider data: JustWatch.\n\n"
+                + Tr.t("Los fondos de películas se descargan de TMDB solo si activas la función con tu propia clave. Las marcas e imágenes pertenecen a sus dueños."))
+            .setPositiveButton(Tr.t("Cerrar"), null).show();
     }
 
     void start(Intent i) {
@@ -1134,6 +1191,20 @@ public class MainActivity extends Activity {
             () -> gl == 0 ? Tr.t("simple") : gl == 1 ? "normal" : Tr.t("intenso"),
             () -> { prefs.edit().putInt("glass", (gl + 1) % 3).apply(); Glass.init(prefs); recreate(); }, false));
         addCat(Tr.t("Apariencia"), look);
+
+        List<Row> amb = new ArrayList<>();
+        final int am = prefs.getInt("ambient", 1);
+        final boolean hasKey = !prefs.getString("tmdbKey", "").trim().isEmpty();
+        amb.add(new Row(Tr.t("Fondo según la app"), Tr.t("Al enfocar una app, el fondo cambia: color de su icono o fondos de películas (TMDB, con tu clave)"),
+            () -> am == 0 ? Tr.t("desactivado") : am == 1 ? Tr.t("color del icono") : Tr.t("películas (TMDB)"),
+            () -> { prefs.edit().putInt("ambient", (am + 1) % 3).apply(); if (ambient != null) ambient.clear(); optionsMenu(); }, false));
+        amb.add(new Row(Tr.t("Clave de TMDB"), Tr.t("Gratis en themoviedb.org (uso personal). Solo se guarda en este equipo"),
+            () -> hasKey ? Tr.t("✓ configurada") : Tr.t("sin configurar"), this::tmdbKeyDialog, false));
+        amb.add(new Row(Tr.t("Importar clave desde archivo"), Tr.t("Lee tmdb.txt de la carpeta de Dockly (útil con USB)"), () -> "", this::importTmdbKey, false));
+        amb.add(new Row(Tr.t("Borrar fondos guardados"), Tr.t("Libera el espacio de las imágenes descargadas"), () -> "",
+            () -> { if (ambient != null) ambient.clearCache(); Toast.makeText(this, Tr.t("Fondos borrados"), Toast.LENGTH_SHORT).show(); }, false));
+        amb.add(new Row(Tr.t("Acerca de TMDB"), Tr.t("Atribución y condiciones"), () -> "", this::tmdbAbout, false));
+        addCat(Tr.t("Fondo por app"), amb);
 
         List<Row> home = new ArrayList<>();
         home.add(new Row(Tr.t("Vigilante de la app de inicio"), Tr.t("Reabre la app de inicio si se cierra"), () -> wd ? "ACTIVADO" : "desactivado",

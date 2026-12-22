@@ -333,7 +333,30 @@ final class Tr {
     {"Actualizando", "Updating", "Atualizando"},
     {"Actualizar ", "Update", "Atualizar"},
     {"el archivo descargado no es un APK", "the downloaded file is not an APK", "o arquivo baixado não é um APK"},
-    };
+        {"Fondo según la app", "Background by app", "Fundo conforme o app"},
+    {"Al enfocar una app, el fondo cambia: color de su icono o fondos de películas (TMDB, con tu clave)", "When you focus an app, the background changes: its icon color or movie backdrops (TMDB, with your key)", "Ao focar um app, o fundo muda: cor do ícone ou fundos de filmes (TMDB, com sua chave)"},
+    {"color del icono", "icon color", "cor do ícone"},
+    {"películas (TMDB)", "movies (TMDB)", "filmes (TMDB)"},
+    {"Clave de TMDB", "TMDB key", "Chave do TMDB"},
+    {"Gratis en themoviedb.org (uso personal). Solo se guarda en este equipo", "Free at themoviedb.org (personal use). Stored only on this device", "Grátis em themoviedb.org (uso pessoal). Guardada só neste aparelho"},
+    {"✓ configurada", "✓ set", "✓ configurada"},
+    {"Importar clave desde archivo", "Import key from file", "Importar chave de arquivo"},
+    {"Lee tmdb.txt de la carpeta de Dockly (útil con USB)", "Reads tmdb.txt from the Dockly folder (handy with USB)", "Lê tmdb.txt da pasta do Dockly (útil com USB)"},
+    {"Borrar fondos guardados", "Delete saved backgrounds", "Apagar fundos salvos"},
+    {"Libera el espacio de las imágenes descargadas", "Frees the space of downloaded images", "Libera o espaço das imagens baixadas"},
+    {"Fondos borrados", "Backgrounds deleted", "Fundos apagados"},
+    {"Acerca de TMDB", "About TMDB", "Sobre o TMDB"},
+    {"Atribución y condiciones", "Attribution and terms", "Atribuição e condições"},
+    {"Fondo por app", "Background by app", "Fundo por app"},
+    {"Clave API de TMDB (32 caracteres)", "TMDB API key (32 characters)", "Chave API do TMDB (32 caracteres)"},
+    {"Crea una cuenta gratuita en themoviedb.org → Ajustes → API (uso personal) y pega aquí tu clave. Se guarda solo en este equipo.", "Create a free account at themoviedb.org → Settings → API (personal use) and paste your key here. It is stored only on this device.", "Crie uma conta grátis em themoviedb.org → Configurações → API (uso pessoal) e cole sua chave aqui. Ela fica salva só neste aparelho."},
+    {"Clave válida", "Valid key", "Chave válida"},
+    {"TMDB rechaza esa clave", "TMDB rejects that key", "O TMDB recusou essa chave"},
+    {"No se pudo comprobar la clave (¿sin Internet?)", "Could not check the key (no Internet?)", "Não foi possível verificar a chave (sem Internet?)"},
+    {"Importar clave", "Import key", "Importar chave"},
+    {"Copia un archivo tmdb.txt con tu clave en la carpeta:\n", "Copy a tmdb.txt file with your key to the folder:\n", "Copie um arquivo tmdb.txt com sua chave para a pasta:\n"},
+    {"Los fondos de películas se descargan de TMDB solo si activas la función con tu propia clave. Las marcas e imágenes pertenecen a sus dueños.", "Movie backdrops are downloaded from TMDB only if you enable the feature with your own key. Brands and images belong to their owners.", "Os fundos de filmes são baixados do TMDB somente se você ativar o recurso com sua própria chave. Marcas e imagens pertencem aos seus donos."},
+};
 
     private static HashMap<String, String> en, pt;
     private static String lang;
