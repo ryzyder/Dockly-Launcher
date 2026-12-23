@@ -1,8 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Silueta monocroma: D con el play recortado (iconos tematizados de Android 13+) -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
-        android:pathData="M44.33,34.2H53.33A19.8,19.8 0 0 1 53.33,73.8H44.33A7.2,7.2 0 0 1 37.13,66.6V41.4A7.2,7.2 0 0 1 44.33,34.2Z M50.6,48.15L50.6,59.85L60.95,54Z" />
-</vector>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="256" android:viewportHeight="256">
+<group android:scaleX="0.61" android:scaleY="0.61" android:translateX="50" android:translateY="50">
+<path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M78 30H124C183 30 226 71 226 128S183 226 124 226H78C53 226 36 209 36 184V72C36 47 53 30 78 30Z M103 91C96 87 89 92 89 100V156C89 164 96 169 103 165L155 136C162 132 162 124 155 120Z"/>
+</group></vector>

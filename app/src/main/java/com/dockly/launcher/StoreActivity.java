@@ -82,7 +82,7 @@ public class StoreActivity extends Activity {
         MainActivity.Glass.init(prefs);
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackground(Themes.make(getFilesDir(), prefs, null));
+        root.setBackground(Vista.section(this, prefs));
 
         TextView title = new TextView(this);
         title.setText(Tr.t("Biblioteca")); title.setTextSize(26); title.setTextColor(Color.WHITE); title.setTypeface(Typeface.DEFAULT_BOLD);

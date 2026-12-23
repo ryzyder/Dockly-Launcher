@@ -61,7 +61,9 @@ final class Ambient {
     private final ImageView[] img = new ImageView[2];
     private int front = 0;
     private final View scrim;
-    private int showingProvider = -1, token = 0, idx = 0;
+    private volatile int token;
+    private int showingProvider=-1,idx=0;
+    private Runnable pending;
     private List<File> files = new ArrayList<>();
     private Runnable rot;
 
@@ -91,7 +93,13 @@ final class Ambient {
 
     /** El usuario enfoca una app: cambia el fondo. */
     void focus(String pkg, int color) {
-        int m = mode();
+        if(pending!=null)ui.removeCallbacks(pending);
+        token++;
+        stopRotation();
+        ui.postDelayed(pending=()->applyFocus(pkg,color),320);
+    }
+    private void applyFocus(String pkg,int color){
+        int m=mode();
         token++;
         stopRotation();
         if (m == 0) { hide(); return; }
@@ -106,24 +114,39 @@ final class Ambient {
         showColor(pkg == null ? 0 : color);
     }
 
-    void clear() { token++; stopRotation(); hide(); }
+    void clear(){ if(pending!=null)ui.removeCallbacks(pending);token++;stopRotation();hide(); }
+    void pause(){
+        token++;ui.removeCallbacksAndMessages(null);stopRotation();showingProvider=-1;
+        tint.animate().cancel();scrim.animate().cancel();tint.setAlpha(0);scrim.setAlpha(0);
+        for(ImageView v:img){v.animate().cancel();v.setAlpha(0);v.setImageDrawable(null);}
+    }
+    void dispose(){pause();io.shutdownNow();}
+    static Bitmap sample(File f,int w,int h,boolean opaque){
+        BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
+        BitmapFactory.decodeFile(f.getPath(),o);
+        o.inSampleSize=1;
+        while(o.outWidth/o.inSampleSize>w*1.5f || o.outHeight/o.inSampleSize>h*1.5f)o.inSampleSize*=2;
+        o.inJustDecodeBounds=false;
+        if(opaque)o.inPreferredConfig=Bitmap.Config.RGB_565;
+        return BitmapFactory.decodeFile(f.getPath(),o);
+    }
 
     private void hide() {
         tint.animate().alpha(0f).setDuration(350).start();
         scrim.animate().alpha(0f).setDuration(350).start();
-        for (ImageView v : img) v.animate().alpha(0f).setDuration(350).start();
+        for(ImageView v:img)if(v.getDrawable()!=null){v.animate().cancel();v.animate().alpha(0f).setDuration(220).withEndAction(()->v.setImageDrawable(null)).start();}
         showingProvider = -1;
     }
 
     private void showColor(int color) {
-        if (color == 0) { hide(); return; }
-        int c = Color.argb(0xB0, Color.red(color), Color.green(color), Color.blue(color));
+        if (color == 0 || "black".equals(prefs.getString("theme","vista"))) { hide(); return; }
+        int c = Color.argb(0x28, Color.red(color), Color.green(color), Color.blue(color));
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{c, Color.argb(0x50, Color.red(color), Color.green(color), Color.blue(color)), 0x00000000});
+            new int[]{c, Color.argb(0x14, Color.red(color), Color.green(color), Color.blue(color)), 0x00000000});
         tint.setBackground(g);
         tint.animate().alpha(1f).setDuration(450).start();
         scrim.animate().alpha(0f).setDuration(350).start();
-        for (ImageView v : img) v.animate().alpha(0f).setDuration(350).start();
+        for(ImageView v:img)if(v.getDrawable()!=null){v.animate().cancel();v.animate().alpha(0f).setDuration(220).withEndAction(()->v.setImageDrawable(null)).start();}
         showingProvider = -1;
     }
 
@@ -159,19 +182,17 @@ final class Ambient {
         final File file = files.get(idx % files.size());
         final int my = token;
         io.execute(() -> {
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inPreferredConfig = Bitmap.Config.RGB_565;
-            o.inSampleSize = 1;
-            final Bitmap bm = BitmapFactory.decodeFile(file.getAbsolutePath(), o);
+            if(my!=token)return;
+            final Bitmap bm=sample(file,1280,720,true);
             ui.post(() -> {
                 if (bm == null || my != token) return;
                 ImageView in = img[1 - front], out = img[front];
                 in.animate().cancel();
                 in.setImageBitmap(bm);
                 in.setScaleX(1f); in.setScaleY(1f);
-                in.animate().alpha(1f).setDuration(900).start();
-                in.animate().scaleX(1.08f).scaleY(1.08f).setDuration(12000).setInterpolator(new android.view.animation.LinearInterpolator()).start();
-                out.animate().alpha(0f).setDuration(900).start();
+                in.animate().alpha(1f).setDuration(360).start();
+                out.animate().cancel();
+                out.animate().alpha(0f).setDuration(360).withEndAction(()->out.setImageDrawable(null)).start();
                 front = 1 - front;
                 if (files.size() > 1) scheduleRotation();
             });
@@ -182,7 +203,7 @@ final class Ambient {
         stopRotation();
         final int my = token;
         rot = () -> { if (my != token) return; idx++; showNext(); };
-        ui.postDelayed(rot, 9000);
+        ui.postDelayed(rot, 30000);
     }
 
     private void stopRotation() { if (rot != null) { ui.removeCallbacks(rot); rot = null; } }

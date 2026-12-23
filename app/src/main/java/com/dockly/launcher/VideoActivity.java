@@ -133,7 +133,7 @@ public class VideoActivity extends Activity {
         hiddenGroups = new HashSet<>(prefs.getStringSet(tv ? "tvHiddenGroups" : "videoHiddenGroups", new HashSet<String>()));
         root = new FrameLayout(this);
         root.setClipChildren(false);
-        root.setBackground(Themes.make(getFilesDir(), prefs, null));
+        root.setBackground(Vista.section(this, prefs));
 
         TextView title = text(tv ? "TV" : Tr.t("Video"), 26, Color.WHITE, true);
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
@@ -310,7 +310,7 @@ public class VideoActivity extends Activity {
         c.setConnectTimeout(15000); c.setReadTimeout(25000); c.setInstanceFollowRedirects(true);
         if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
         String ct = c.getContentType() == null ? "" : c.getContentType().toLowerCase(Locale.ROOT);
-        if (ct.startsWith("video/") || ct.startsWith("audio/")) throw new IOException(Tr.t("es un video, no una lista"));
+        if (!ct.contains("mpegurl") && (ct.startsWith("video/") || ct.startsWith("audio/"))) throw new IOException(Tr.t("es un video, no una lista"));
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
         try (InputStream in = c.getInputStream()) {
             byte[] buf = new byte[16384]; int n;
@@ -590,7 +590,7 @@ public class VideoActivity extends Activity {
             try { body = get(url, 25000000); } catch (IOException e) { if (strict) throw e; }
             if (body != null && body.contains("#EXTINF")) {
                 List<Item> got = parseM3u(body, group, url);
-                if (!(body.contains("#EXT-X-") && got.size() <= 1)) return got;
+                if (!body.contains("#EXT-X-TARGETDURATION") && !body.contains("#EXT-X-STREAM-INF")) return got;
             } else if (body != null && strict && !body.contains("#EXT-X-")) {
                 throw new IOException(Tr.t("no parece una lista M3U"));
             }
@@ -643,6 +643,19 @@ public class VideoActivity extends Activity {
                 if (sheetRows >= 0) errs.append(Tr.t("Hoja ")).append(tab).append(": ").append(sheetRows).append(Tr.t(" filas  "));
                 else if (errs.indexOf(Tr.t("Hoja ") + tab) < 0) errs.append(Tr.t("Hoja ")).append(tab).append(Tr.t(": pestaña no encontrada  "));
             }
+            try {
+                DocklyList list=ListSource.current(this);
+                int initial=res.size();
+                for (DocklyList.Source src : tv ? list.channels : list.videos) {
+                    Item it=new Item(); it.name=src.name; it.group=src.group; it.url=src.url; it.logo=src.logo;
+                    res.add(it);
+                }
+                if(tv) for (DocklyList.Source src:list.playlists) {
+                    try { res.addAll(resolve(src.name,src.url,src.name,"",true)); }
+                    catch(Exception e){errs.append(src.name).append(" · ERROR  ");}
+                }
+                if(res.size()>initial)errs.append("Dockly List · ").append(res.size()-initial).append("  ");
+            }catch(IOException e){errs.append("Dockly List · ERROR  ");}
             final int before = res.size();
             if (prefs.getBoolean("dedupe", true)) {                // filtro global: un mismo enlace solo una vez
                 Set<String> seen = new HashSet<>();

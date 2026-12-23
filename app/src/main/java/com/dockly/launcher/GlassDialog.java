@@ -103,7 +103,7 @@ final class GlassDialog {
     /** Botón de cristal. Al pulsarlo se cierra el diálogo y se ejecuta la acción (puede ser null). */
     GlassDialog button(String label, Runnable action) {
         final TextView b = text(label, 17, Color.WHITE, true);
-        b.setPadding(dp(24), dp(11), dp(24), dp(11));
+        b.setPadding(dp(15), dp(11), dp(15), dp(11));
         b.setGravity(Gravity.CENTER);
         b.setFocusable(true); b.setClickable(true); Pointer.hover(b); b.setDefaultFocusHighlightEnabled(false);
         b.setBackground(new MainActivity.Glass(dp(14), dp(1.2f), 0x22FFFFFF, 0x10FFFFFF, false));
@@ -125,9 +125,29 @@ final class GlassDialog {
         return this;
     }
 
+    private LinearLayout options;
+    GlassDialog option(String label,Runnable action) {
+        if(options==null){
+            android.widget.ScrollView scroll=new android.widget.ScrollView(a);
+            options=new LinearLayout(a);
+            options.setOrientation(LinearLayout.VERTICAL);
+            scroll.addView(options);
+            box.addView(scroll,new LinearLayout.LayoutParams(-1,dp(218)));
+        }
+        TextView v=text(label,17,Color.WHITE,true);
+        v.setPadding(dp(14),dp(10),dp(14),dp(10));
+        v.setFocusable(true);v.setClickable(true);Pointer.hover(v);v.setDefaultFocusHighlightEnabled(false);
+        v.setOnFocusChangeListener((view,on)->view.setBackground(on?
+            new MainActivity.Glass(dp(14),dp(2.5f),0x40FFFFFF,0x22FFFFFF,true):null));
+        v.setOnClickListener(view->{d.dismiss();action.run();});
+        options.addView(v,new LinearLayout.LayoutParams(-1,-2));
+        return this;
+    }
+
     void show() {
         if (buttons.getChildCount() > 0) box.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
         d.show();
+        if(options!=null)options.getChildAt(0).requestFocus();
         if (buttons.getChildCount() > 0) buttons.getChildAt(0).requestFocus();
     }
 

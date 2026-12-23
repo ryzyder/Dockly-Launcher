@@ -67,13 +67,16 @@ public class GamesActivity extends Activity {
     LinearLayout barRow;
     FrameLayout root; TextView status; LinearLayout sysCol, grid; ScrollView gridScroll;
     List<Games.Game> games = new ArrayList<>();
-    String cur = "all"; int shown = 48;
+    String cur = "all"; int pageStart, pageSize=20, pageEnd, totalGames;
     volatile boolean busy, stopArt, destroyed;
     final ExecutorService pool = Executors.newFixedThreadPool(2);
-    static final LruCache<String, Bitmap> mem = new LruCache<>(60);
+    static final LruCache<String, Bitmap> mem = new LruCache<String,Bitmap>(3*1024*1024) {
+        @Override protected int sizeOf(String k,Bitmap b){return b.getAllocationByteCount();}
+    };
     File lib; List<File> libs = new ArrayList<>(); TextView dlAll, emuBtn;
 
-    static class SheetItem { String name, sys, url, file, sha; Games.Game g; }
+    static class SheetItem { String name, sys, url, file, sha; Games.Game g; long bytes=-1; String titleKey; }
+    final Map<Games.Game,SheetItem> remote=new java.util.IdentityHashMap<>();
     List<SheetItem> sheet = null; String sheetMsg = "";
 
     int dp(int v) { return Math.round(v * d); }
@@ -89,6 +92,7 @@ public class GamesActivity extends Activity {
 
     MainActivity.Glass glass(float r, float stroke, int a, int b, boolean strong) { return new MainActivity.Glass(r, stroke, a, b, strong); }
 
+    TextView profileButton;
     TextView pill(String label, final Runnable click) {
         TextView t = text(label, 14, Color.WHITE, true);
         t.setPadding(dp(16), dp(8), dp(16), dp(8));
@@ -205,7 +209,7 @@ public class GamesActivity extends Activity {
 
         root = new FrameLayout(this);
         root.setClipChildren(false);
-        root.setBackground(Themes.make(getFilesDir(), prefs, null));
+        root.setBackground(Vista.section(this, prefs));
 
         TextView title = text(Tr.t("Juegos"), 26, Color.WHITE, true);
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
@@ -232,9 +236,10 @@ public class GamesActivity extends Activity {
         dlAll.setVisibility(View.GONE);
         bar.addView(dlAll);
         bar.addView(space());
-        bar.addView(pill(Tr.t("Escanear"), () -> { if (!gamesUrl().isEmpty()) loadSheet(); scanAll(); }));
+        bar.addView(pill(Tr.t("Escanear"), () -> { loadSheet(); scanAll(); }));
         bar.addView(space());
-        bar.addView(pill(Tr.t("Carátulas"), () -> startArt(true)));
+        artButton=pill(Tr.t("Carátulas"),this::covers);
+        bar.addView(artButton);
         bar.addView(space());
         bar.addView(pill(Tr.t("Emuladores"), this::emulatorsInfo));
         for (int i = 0; i < bar.getChildCount(); i++) { View v = bar.getChildAt(i); if (v.isFocusable()) v.setOnKeyListener(this::navBar); }
@@ -275,7 +280,7 @@ public class GamesActivity extends Activity {
         cur = "all";
         refreshSystems();
         select(cur);
-        if (!gamesUrl().isEmpty()) loadSheet();
+        loadSheet();
         scanAll();                                   // recoge lo que haya en la carpeta de Dockly y en las carpetas añadidas
     }
 
@@ -296,7 +301,7 @@ public class GamesActivity extends Activity {
 
     View space() { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(dp(10), 1)); return v; }
 
-    @Override protected void onDestroy() { destroyed = true; stopArt = true; pool.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() { destroyed = true; stopCovers(); pool.shutdownNow(); super.onDestroy(); }
 
     // ---------- columna de sistemas ----------
     void refreshSystems() {
@@ -304,11 +309,17 @@ public class GamesActivity extends Activity {
         List<Games.Game> all = entries();
         Map<String, Integer> cnt = new HashMap<>();
         for (Games.Game g : all) cnt.put(g.sys, cnt.containsKey(g.sys) ? cnt.get(g.sys) + 1 : 1);
+        profileButton=pill(Tr.t("Perfil")+" · "+profileName(profileId()),this::profiles);
+        profileButton.setSingleLine(true);
+        profileButton.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        profileButton.setTag("profile");
+        profileButton.setOnKeyListener(this::navSys);
+        sysCol.addView(profileButton,new LinearLayout.LayoutParams(-1,-2));
         addSysRow("all", Tr.t("Todos (") + all.size() + ")");
         for (Games.Sys s : Games.SYSTEMS) if (cnt.containsKey(s.id)) addSysRow(s.id, s.name + " (" + cnt.get(s.id) + ")");
         if (!"all".equals(cur) && !cnt.containsKey(cur)) cur = "all";
         int pend = 0;
-        if (sheet != null) for (SheetItem it : sheet) if (!fileFor(it).exists()) pend++;
+        if (sheet != null) for (SheetItem it : sheet) if (it.titleKey==null&&!fileFor(it).exists()) pend++;
         if (dlAll != null) { dlAll.setText(Tr.t("Descargar todo (") + pend + ")"); dlAll.setVisibility(pend > 0 ? View.VISIBLE : View.GONE); }
     }
 
@@ -337,15 +348,27 @@ public class GamesActivity extends Activity {
         List<Games.Game> l = new ArrayList<>(games);
         if (sheet != null) {
             Set<String> have = new HashSet<>();
-            for (Games.Game g : games) have.add(g.key());
-            for (SheetItem it : sheet) if (!fileFor(it).exists() && it.g != null && !have.contains(it.g.key())) l.add(it.g);
+            Set<String> titles=new HashSet<>();
+            for (Games.Game g:games) {
+                have.add(g.key());
+                titles.add(ArchiveIndex.titleKey(g.sys,ArchiveIndex.display(g.file)));
+            }
+            for (SheetItem it:sheet) {
+                if(it.g==null||!have.add(it.g.key()))continue;
+                if(it.titleKey!=null){
+                    if(!titles.add(it.titleKey))continue;
+                }else{
+                    titles.add(ArchiveIndex.titleKey(it.sys,it.name));
+                    if(fileFor(it).exists())continue;
+                }
+                l.add(it.g);
+            }
         }
         return l;
     }
 
     SheetItem remoteOf(Games.Game g) {
-        if (sheet != null) for (SheetItem it : sheet) if (it.g == g) return it;
-        return null;
+        return remote.get(g);
     }
 
     void addSysRow(final String id, String label) {
@@ -389,6 +412,9 @@ public class GamesActivity extends Activity {
         }
         int n = cards.size(), cols = Math.max(1, gridCols);
         if (n == 0) return false;
+        if(code==KeyEvent.KEYCODE_PAGE_DOWN||code==KeyEvent.KEYCODE_PAGE_UP){
+            turnPage(code==KeyEvent.KEYCODE_PAGE_DOWN?1:-1,0);return true;
+        }
         if (v == more) {
             if (code == KeyEvent.KEYCODE_DPAD_UP) { cards.get(n - 1).requestFocus(); return true; }
             if (code == KeyEvent.KEYCODE_DPAD_DOWN) { cards.get(0).requestFocus(); return true; }
@@ -402,12 +428,14 @@ public class GamesActivity extends Activity {
         if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
             if (i + cols < n) cards.get(i + cols).requestFocus();
             else if (i / cols < (n - 1) / cols) cards.get(n - 1).requestFocus();     // última fila más corta
-            else if (more != null) more.requestFocus();
+            else if (more != null) turnPage(1,i%cols);
             else cards.get(i % cols).requestFocus();
             return true;
         }
         if (code == KeyEvent.KEYCODE_DPAD_UP) {
-            if (i - cols >= 0) cards.get(i - cols).requestFocus(); else focusBar();
+            if (i - cols >= 0) cards.get(i - cols).requestFocus();
+            else if(pageStart>0)turnPage(-1,i%cols);
+            else focusBar();
             return true;
         }
         return false;
@@ -443,10 +471,11 @@ public class GamesActivity extends Activity {
     }
 
     void select(String id) {
-        cur = id; shown = 48;
+        if(!cur.equals(id)){pageStart=0;gridScroll.scrollTo(0,0);}
+        cur = id;
         for (int i = 0; i < sysCol.getChildCount(); i++) {
             View v = sysCol.getChildAt(i);
-            if (!v.hasFocus()) v.setBackground(id.equals(v.getTag()) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
+            if (v!=profileButton && !v.hasFocus()) v.setBackground(id.equals(v.getTag()) ? glass(dp(14), dp(1f), 0x22FFFFFF, 0x10FFFFFF, false) : null);
         }
         fillGrid();
     }
@@ -465,6 +494,7 @@ public class GamesActivity extends Activity {
         grid.removeAllViews();
         List<Games.Game> l = filtered();
         if (l.isEmpty()) {
+            pageStart=pageEnd=totalGames=0;
             TextView t = text(Tr.t("No hay juegos todavía.\n\n• «+ Carpeta»: elige la carpeta donde tienes tus copias.\n• Si tu hoja de la Biblioteca tiene una pestaña «Juegos», aparecerá aquí para descargar.\n• Después pulsa «Escanear»."), 16, 0xCCFFFFFF, false);
             t.setPadding(dp(10), dp(10), dp(10), dp(10));
             grid.addView(t);
@@ -475,9 +505,12 @@ public class GamesActivity extends Activity {
         int avail = width - dp(48) * 2 - dp(250) - dp(18) - dp(28);
         int cols = Math.max(2, avail / (cardW + gap));
         gridCols = cols;
-        int end = Math.min(l.size(), shown);
+        pageSize=cols*4;
+        totalGames=l.size();
+        if(pageStart>=totalGames)pageStart=Math.max(0,((totalGames-1)/pageSize)*pageSize);
+        int end=pageEnd=Math.min(totalGames,pageStart+pageSize);
         LinearLayout row = null;
-        for (int i = 0; i < end; i++) {
+        for (int i = pageStart; i < end; i++) {
             if (i % cols == 0) {
                 row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
@@ -493,13 +526,26 @@ public class GamesActivity extends Activity {
         }
         if (l.size() > end) {
             final int rest = l.size() - end;
-            TextView more = pill(Tr.t("Mostrar más (") + rest + ")", () -> { shown += 48; fillGrid(); });
+            TextView more = pill(Tr.t("Mostrar más (") + rest + ")", () -> turnPage(1,0));
             LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, -2);
             mp.setMargins(0, dp(8), 0, 0);
             more.setOnKeyListener(this::navCard);
             grid.addView(more, mp);
         }
-        status.setText(l.size() + Tr.t(" juegos") + ("all".equals(cur) || Games.sys(cur) == null ? "" : " · " + Games.sys(cur).name));
+        status.setText(l.size() + Tr.t(" juegos") + (totalGames>pageSize?"  ·  "+(pageStart+1)+"–"+pageEnd:"") + ("all".equals(cur) || Games.sys(cur) == null ? "" : " · " + Games.sys(cur).name));
+    }
+
+    void turnPage(int direction,int column){
+        int start=pageStart+direction*pageSize;
+        if(start<0||start>=totalGames)return;
+        pageStart=start;
+        fillGrid();
+        int r=direction<0?(pageEnd-pageStart-1)/gridCols:0;
+        if(grid.getChildAt(r) instanceof LinearLayout){
+            LinearLayout row=(LinearLayout)grid.getChildAt(r);
+            row.getChildAt(Math.min(row.getChildCount()-1,column)).requestFocus();
+            gridScroll.scrollTo(0,direction<0?row.getBottom():0);
+        }
     }
 
     View card(final Games.Game g) {
@@ -547,15 +593,15 @@ public class GamesActivity extends Activity {
         });
         final SheetItem rem = remoteOf(g);
         if (rem != null) {
-            c.setAlpha(0.62f);
+            c.setAlpha(0.9f);
             TextView dl = text(Tr.t("↓ Descargar"), 12, Color.WHITE, true);
             dl.setPadding(dp(8), dp(4), dp(8), dp(4));
             dl.setBackground(glass(dp(20), dp(1f), 0x66000000, 0x66000000, false));
             FrameLayout.LayoutParams dp1 = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
             dp1.setMargins(0, dp(8), dp(8), 0);
             c.addView(dl, dp1);
-            c.setOnClickListener(v -> download(rem, null));
-            c.setOnLongClickListener(v -> { download(rem, null); return true; });
+            c.setOnClickListener(v -> downloadChoice(rem));
+            c.setOnLongClickListener(v -> { downloadChoice(rem); return true; });
         } else {
             c.setOnClickListener(v -> launch(g));
             c.setOnLongClickListener(v -> { gameMenu(g); return true; });
@@ -569,35 +615,56 @@ public class GamesActivity extends Activity {
         try {
             MessageDigest md = MessageDigest.getInstance("MD5");
             StringBuilder sb = new StringBuilder();
-            for (byte x : md.digest(g.key().getBytes("UTF-8"))) sb.append(String.format("%02x", x));
+            for (byte x : md.digest(g.key().getBytes("UTF-8"))) {
+                sb.append(Character.forDigit((x>>4)&15,16)).append(Character.forDigit(x&15,16));
+            }
             return sb.toString();
         } catch (Exception e) { return Integer.toHexString(g.key().hashCode()); }
     }
 
+    volatile boolean artRunning;
+    private TextView artButton;
+    static final long ART_LIMIT=48L*1024*1024;
+    File artDir(){return new File(getFilesDir(),"games_art");}
     File artFile(Games.Game g) {
-        File dir = new File(getFilesDir(), "games_art");
-        dir.mkdirs();
-        return new File(dir, artKey(g) + ".png");
+        String key=artKey(g);
+        File webp=new File(artDir(),key+".webp");
+        return webp.exists()?webp:new File(artDir(),key+".png");
+    }
+
+    static Bitmap thumbnail(File f){
+        BitmapFactory.Options size=new BitmapFactory.Options();
+        size.inJustDecodeBounds=true;
+        BitmapFactory.decodeFile(f.getPath(),size);
+        if(size.outWidth<1||size.outHeight<1||size.outWidth>16384||size.outHeight>16384)return null;
+        BitmapFactory.Options options=new BitmapFactory.Options();
+        options.inPreferredConfig=Bitmap.Config.RGB_565;
+        int max=Math.max(size.outWidth,size.outHeight);
+        options.inSampleSize=1;
+        while(max/options.inSampleSize>640)options.inSampleSize*=2;
+        Bitmap image=BitmapFactory.decodeFile(f.getPath(),options);
+        if(image==null)return null;
+        float scale=320f/Math.max(image.getWidth(),image.getHeight());
+        if(scale>=1)return image;
+        Bitmap small=Bitmap.createScaledBitmap(image,Math.max(1,Math.round(image.getWidth()*scale)),
+            Math.max(1,Math.round(image.getHeight()*scale)),true);
+        if(image!=small)image.recycle();
+        return small;
     }
 
     void loadArt(final Games.Game g, final ImageView iv, final View placeholder) {
-        final String k = artKey(g);
-        Bitmap m = mem.get(k);
-        if (m != null) { iv.setImageBitmap(m); placeholder.setVisibility(View.GONE); return; }
-        final File f = artFile(g);
-        if (!f.exists()) return;
+        final String k=artKey(g);
+        Bitmap hit=mem.get(k);
+        if(hit!=null){iv.setImageBitmap(hit);placeholder.setVisibility(View.GONE);return;}
         iv.setTag(k);
-        pool.execute(() -> {
-            try {
-                BitmapFactory.Options o = new BitmapFactory.Options(); o.inJustDecodeBounds = true;
-                BitmapFactory.decodeFile(f.getPath(), o);
-                BitmapFactory.Options o2 = new BitmapFactory.Options();
-                o2.inSampleSize = Math.max(1, o.outWidth / 320);
-                final Bitmap bm = BitmapFactory.decodeFile(f.getPath(), o2);
-                if (bm == null) return;
-                mem.put(k, bm);
-                h.post(() -> { if (k.equals(iv.getTag())) { iv.setImageBitmap(bm); placeholder.setVisibility(View.GONE); } });
-            } catch (Throwable ignored) { }
+        pool.execute(()->{
+            if(destroyed)return;
+            File f=artFile(g);
+            if(!f.isFile())return;
+            Bitmap bm=thumbnail(f);
+            if(bm==null)return;
+            mem.put(k,bm);
+            h.post(()->{if(!destroyed&&k.equals(iv.getTag())){iv.setImageBitmap(bm);placeholder.setVisibility(View.GONE);}});
         });
     }
 
@@ -647,67 +714,136 @@ public class GamesActivity extends Activity {
         return l;
     }
 
-    String firstExisting(Games.Sys s, String folder, String name) throws IOException {
-        for (String u : thumbUrls(s, folder, name)) if (exists(u)) return u;
-        return null;
-    }
-
-    boolean exists(String u) {
-        try {
-            HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
-            c.setRequestMethod("HEAD"); c.setConnectTimeout(8000); c.setReadTimeout(8000);
-            int code = c.getResponseCode(); c.disconnect();
-            return code == 200;
-        } catch (Exception e) { return false; }
-    }
-
-    boolean fetchArt(Games.Game g) {
-        Games.Sys s = Games.sys(g.sys);
-        try {
-            String found = null;
-            List<String> names = candidates(g);
-            for (String n : names) { found = firstExisting(s, "Named_Boxarts", n); if (found != null) break; if (stopArt) return false; }
-            if (found == null) found = firstExisting(s, "Named_Snaps", names.get(0));
-            if (found == null) return false;
-            HttpURLConnection c = (HttpURLConnection) new URL(found).openConnection();
-            c.setConnectTimeout(10000); c.setReadTimeout(15000);
-            if (c.getResponseCode() != 200) return false;
-            File out = artFile(g), tmp = new File(out.getPath() + ".part");
-            try (InputStream in = c.getInputStream(); FileOutputStream fo = new FileOutputStream(tmp)) {
-                byte[] buf = new byte[16384]; int n; long tot = 0;
-                while ((n = in.read(buf)) > 0) { fo.write(buf, 0, n); tot += n; if (tot > 3000000) throw new IOException(Tr.t("demasiado grande")); }
+    private volatile HttpURLConnection activeArt;
+    private long artBytes;
+    boolean artFull;
+    private boolean fetchArt(Games.Game g){
+        Games.Sys system=Games.sys(g.sys);
+        List<String> names=candidates(g);
+        File dir=artDir();
+        dir.mkdirs();
+        File tmp=new File(dir,token()+".part");
+        File small=new File(dir,token()+".part");
+        try{
+            for(int i=0;i<=names.size();i++){
+                boolean snap=i==names.size();
+                for(String url:thumbUrls(system,snap?"Named_Snaps":"Named_Boxarts",names.get(snap?0:i))){
+                    if(stopArt||destroyed)return false;
+                    HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
+                    activeArt=c;
+                    try{
+                        c.setConnectTimeout(7000);c.setReadTimeout(10000);
+                        if(c.getResponseCode()!=200)continue;
+                        try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(tmp)){
+                            ListSource.copy(in,out,3000000);
+                        }
+                        if(stopArt||destroyed)return false;
+                        Bitmap bm=thumbnail(tmp);
+                        if(bm==null)continue;
+                        try(FileOutputStream out=new FileOutputStream(small)){
+                            if(!bm.compress(Bitmap.CompressFormat.WEBP,76,out))continue;
+                        }finally{bm.recycle();}
+                        if(artBytes+small.length()>ART_LIMIT){artFull=true;return false;}
+                        File target=new File(dir,artKey(g)+".webp");
+                        if(!small.renameTo(target))return false;
+                        artBytes+=target.length();
+                        new File(dir,artKey(g)+".png").delete();
+                        mem.remove(artKey(g));
+                        return true;
+                    }catch(IOException e){if(stopArt||destroyed)return false;}
+                    finally{activeArt=null;c.disconnect();}
+                }
             }
-            mem.remove(artKey(g));
-            if (out.exists()) out.delete();
-            return tmp.renameTo(out);
-        } catch (Exception e) { return false; }
+        }catch(IOException ignored){}
+        finally{tmp.delete();small.delete();}
+        return false;
     }
 
-    /** Descarga carátulas públicas (libretro) de los juegos que aún no se han buscado. force = reintentar las que fallaron. */
-    void startArt(final boolean force) {
-        if (busy) { Toast.makeText(this, Tr.t("Espera a que termine la tarea en curso"), Toast.LENGTH_SHORT).show(); return; }
-        final List<Games.Game> todo = new ArrayList<>();
-        for (Games.Game g : games) if (g.art == 0 || (force && g.art == 2)) todo.add(g);
-        if (todo.isEmpty()) { status.setText(Tr.t("Todas las carátulas están al día")); return; }
-        busy = true; stopArt = false;
-        new Thread(() -> {
-            int ok = 0, i = 0;
-            for (Games.Game g : todo) {
-                if (stopArt || destroyed) break;
-                i++;
-                final String msg = Tr.t("Carátulas: ") + i + "/" + todo.size();
-                h.post(() -> status.setText(msg));
-                boolean r = fetchArt(g);
-                g.art = r ? 1 : 2;
-                if (r) ok++;
-                if (i % 20 == 0) Games.save(getFilesDir(), games);
-                try { Thread.sleep(60); } catch (InterruptedException e) { break; }
+    void stopCovers(){
+        stopArt=true;
+        HttpURLConnection c=activeArt;
+        if(c!=null)new Thread(c::disconnect).start();
+    }
+
+    void covers(){
+        if(artRunning){stopCovers();return;}
+        if(sheetMsg.equals(Tr.t("Cargando…"))){status.setText(Tr.t("Lista de juegos en preparación"));return;}
+        List<Games.Game> all=entries();
+        GlassDialog dialog=new GlassDialog(this,Tr.t("Descargar carátulas"))
+            .message(Tr.t("Solo se descargan miniaturas, sin ROM. Puedes detener la descarga con el botón de carátulas.")+"\n"+Tr.t("Carátulas · 48 MB como máximo")).cancelable(true);
+        List<Games.Game> page=filtered();
+        int first=Math.min(pageStart,page.size()),last=Math.min(page.size(),first+pageSize);
+        if(first<last)dialog.option(Tr.t("Juegos en pantalla")+" · "+(last-first),
+            ()->startArt(page.subList(first,last),true));
+        if(!games.isEmpty())dialog.option(Tr.t("Solo juegos locales")+" · "+games.size(),()->startArt(new ArrayList<>(games),true));
+        if(!all.isEmpty())dialog.option(Tr.t("Todo el catálogo")+" · "+all.size(),()->startArt(all,true));
+        Map<String,List<Games.Game>> groups=new HashMap<>();
+        for(Games.Game g:all)groups.computeIfAbsent(g.sys,k->new ArrayList<>()).add(g);
+        for(Games.Sys sys:Games.SYSTEMS){
+            List<Games.Game> group=groups.get(sys.id);
+            if(group!=null)dialog.option(sys.name+" · "+group.size(),()->startArt(group,true));
+        }
+        dialog.option(Tr.t("Liberar espacio de carátulas"),()->new GlassDialog(this,Tr.t("Liberar espacio de carátulas"))
+            .message(Tr.t("Se quitarán las miniaturas descargadas. Se conservarán los juegos y las partidas.")+" "+Tr.t("También se desactivará la descarga automática en Ajustes."))
+            .cancelable(true).button(Tr.t("Cancelar"),null).button(Tr.t("Eliminar"),this::clearCovers).show());
+        dialog.show();
+    }
+
+    void clearCovers(){
+        if(artRunning)return;
+        artRunning=true;
+        new Thread(()->{
+            File[] fs=artDir().listFiles();
+            if(fs!=null)for(File f:fs)if(f.isFile())f.delete();
+            mem.evictAll();
+            h.post(()->{
+                artRunning=false;
+                if(destroyed)return;
+                for(Games.Game g:games)g.art=0;
+                Games.save(getFilesDir(),games);
+                // Avoid refilling the cache on the next scan.
+                prefs.edit().putBoolean("autoArt",false).apply();
+                refreshView();
+            });
+        }).start();
+    }
+
+    void startArt(List<Games.Game> requested,boolean manual){startArt(requested,manual,false);}
+    void startArt(List<Games.Game> requested,boolean manual,boolean replace){
+        if(artRunning)return;
+        stopArt=false;artRunning=true;artFull=false;
+        artButton.setText(Tr.t("Detener"));
+        new Thread(()->{
+            List<Games.Game> todo=new ArrayList<>();
+            for(Games.Game g:requested){
+                if(stopArt||destroyed)break;
+                if(replace||(!artFile(g).isFile()&&(manual||g.art!=2)))todo.add(g);
             }
-            Games.save(getFilesDir(), games);
-            final int fok = ok;
-            busy = false;
-            final int fmiss = todo.size() - ok;
-            h.post(() -> { if (!destroyed) { status.setText(Tr.t("Carátulas: ") + fok + Tr.t(" encontradas · ") + fmiss + Tr.t(" sin carátula")); select(cur); } });
+            artBytes=0;
+            File[] fs=artDir().listFiles();
+            if(fs!=null)for(File f:fs)artBytes+=f.length();
+            int ok=0,done=0;
+            for(Games.Game g:todo){
+                if(stopArt||destroyed||artFull)break;
+                if(artBytes>=ART_LIMIT||getFilesDir().getUsableSpace()<16L*1024*1024){artFull=true;break;}
+                final String msg=Tr.t("Carátulas")+" · "+(done+1)+"/"+todo.size();
+                h.post(()->{if(!destroyed)status.setText(msg);});
+                boolean result=fetchArt(g);
+                if(stopArt||destroyed||artFull)break;
+                if(!replace||result||!artFile(g).isFile())g.art=result?1:2;
+                done++;
+                if(result)ok++;
+            }
+            final String summary=stopArt?Tr.t("Se detuvo la descarga de carátulas"):artFull?Tr.t(artBytes>=ART_LIMIT-262144?"Se alcanzó el límite de carátulas":"Espacio insuficiente"):
+                todo.isEmpty()?Tr.t("Todas las carátulas están al día"):Tr.t("Carátulas listas")+" · "+ok+"/"+done;
+            h.post(()->{
+                artRunning=false;
+                if(destroyed)return;
+                stopArt=false;
+                artButton.setText(Tr.t("Carátulas"));
+                if(!todo.isEmpty()){Games.save(getFilesDir(),games);refreshView();}
+                if(manual||!todo.isEmpty())status.setText(summary);
+            });
         }).start();
     }
 
@@ -863,8 +999,9 @@ public class GamesActivity extends Activity {
             h.post(() -> {
                 if (destroyed) return;
                 refreshView();
-                status.setText(games.size() + Tr.t(" juegos encontrados"));
-                if (prefs.getBoolean("autoArt", true) && !games.isEmpty()) startArt(false);
+                if(!sheetMsg.isEmpty())status.setText(sheetMsg);
+                else if(sheet==null||sheet.isEmpty())status.setText(games.size() + Tr.t(" juegos encontrados"));
+                if (prefs.getBoolean("autoArt", true) && !games.isEmpty()) startArt(new ArrayList<>(games),false);
             });
         }).start();
     }
@@ -947,13 +1084,96 @@ public class GamesActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(Tr.t("Falta un emulador")).setMessage(sb.toString()).setPositiveButton(Tr.t("Entendido"), null).show();
     }
 
-    void launch(Games.Game g) {
+    String profileId(){return prefs.getString("activePlayer","");}
+    String profileName(String id){return prefs.getString("player."+id,Tr.t("Principal"));}
+    List<String> players(){
+        List<String> ids=new ArrayList<>();
+        ids.add("");
+        for(String id:prefs.getString("players","").split(","))if(id.matches("[0-9a-f]{32}"))ids.add(id);
+        return ids;
+    }
+    boolean sessionsAvailable(){
+        try {
+            Bundle m=getPackageManager().getApplicationInfo(StoreActivity.EMUCORE_PKG,PackageManager.GET_META_DATA).metaData;
+            return m!=null && m.getInt("dockly.emucore.api",1)>=2
+                && getPackageManager().checkSignatures(getPackageName(),StoreActivity.EMUCORE_PKG)==PackageManager.SIGNATURE_MATCH;
+        }catch(PackageManager.NameNotFoundException e){return false;}
+    }
+    void activate(String id){
+        prefs.edit().putString("activePlayer",id).apply();
+        profileButton.setText(Tr.t("Perfil")+" · "+profileName(id));
+    }
+    void profiles(){
+        GlassDialog dlg=new GlassDialog(this,Tr.t("Perfil")+" · EmuCore").message(Tr.t("Cada perfil tiene sus propias partidas en EmuCore.")).cancelable(true);
+        for(String id:players())dlg.option((profileId().equals(id)?"✓  ":"")+profileName(id),()->{
+            if(!id.isEmpty()&&!sessionsAvailable()){profileWarning();return;}
+            activate(id);
+        });
+        dlg.option("+  "+Tr.t("Crear perfil"),()->editPlayer(true));
+        dlg.option(Tr.t("Renombrar perfil"),()->editPlayer(false));
+        dlg.show();
+    }
+    void profileWarning(){
+        new GlassDialog(this,"EmuCore").message(Tr.t("Este perfil necesita EmuCore 0.0.4 o posterior."))
+                .cancelable(true).button(Tr.t("Cerrar"),null).show();
+    }
+    void editPlayer(boolean create){
+        if(create&&!sessionsAvailable()){profileWarning();return;}
+        EditText name=new EditText(this);name.setSingleLine(true);
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(22)});
+        if(!create)name.setText(profileName(profileId()));
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(Tr.t(create?"Crear perfil":"Renombrar perfil")).setView(name)
+            .setNegativeButton(Tr.t("Cancelar"),null).setPositiveButton(Tr.t("Guardar"),null).create();
+        editor.show();
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String label=name.getText().toString().trim();
+            String id=create?token():profileId();
+            List<String> ids=players();
+            if(label.isEmpty()){name.setError(Tr.t("Elige otro nombre"));return;}
+            for(String other:ids)if(!id.equals(other)&&profileName(other).equalsIgnoreCase(label)){
+                name.setError(Tr.t("Elige otro nombre"));return;
+            }
+            if(create)ids.add(id);
+            ids.remove("");
+            prefs.edit().putString("players",android.text.TextUtils.join(",",ids)).putString("player."+id,label).apply();
+            activate(id);editor.dismiss();
+        });
+    }
+    static String token(){return java.util.UUID.randomUUID().toString().replace("-","");}
+
+    boolean tempAvailable(SheetItem it){
+        if(!sessionsAvailable())return false;
+        Games.Sys system=Games.sys(it.sys);
+        String[] selected=chosen(system);
+        return selected!=null && selected[0].equals("emucore") && Games.has(coresFor(system,Games.emu("emucore")),selected[1]);
+    }
+    void downloadChoice(SheetItem item){new GameSheet(this,item).show();}
+
+    void fetchSingle(Games.Game game){
+        artFull=false;
+        artBytes=0;
+        File[] fs=artDir().listFiles();
+        if(fs!=null)for(File f:fs)artBytes+=f.length();
+        if(artBytes>=ART_LIMIT||getFilesDir().getUsableSpace()<16L*1024*1024){artFull=true;return;}
+        fetchArt(game);
+    }
+
+    void discardTemp(Uri uri){
+        if(uri!=null)new Thread(()->{try{getContentResolver().delete(uri,null,null);}catch(Exception ignored){}}).start();
+    }
+
+    void launch(Games.Game g) { launch(g,null,0); }
+
+    void launch(Games.Game g,Uri session,long bytes) {
         if (g.path.startsWith("/storage/") && !g.path.startsWith("/storage/emulated/") && !volumeMounted(g.path)) {
             Toast.makeText(this, Tr.t("La memoria externa de este juego no está conectada"), Toast.LENGTH_LONG).show(); return;
         }
         Games.Sys s = Games.sys(g.sys);
         String[] pc = chosen(s);
-        if (pc == null) { noEmulator(s); return; }
+        if (pc == null) { discardTemp(session);noEmulator(s);return; }
+        if ((session!=null||!profileId().isEmpty())&&(!pc[0].equals("emucore")||!sessionsAvailable())){
+            discardTemp(session);profileWarning();return;
+        }
         Games.Emu e = Games.emu(pc[0]);
         String pkg = installedPkg(e);
         try {
@@ -962,7 +1182,7 @@ public class GamesActivity extends Activity {
                 // EmuCore recibe el juego por URI (copia a su caché): no necesita permisos de almacenamiento, que en Android 11+ no
                 // alcanzan para leer la carpeta de Dockly. RetroArch sí necesita la ruta real.
                 final boolean viaUri = e.id.equals("emucore") && g.uri.startsWith("content://");
-                if (!viaUri && g.path.isEmpty()) { Toast.makeText(this, Tr.t("RetroArch necesita la ruta real del archivo. Añade la carpeta desde el almacenamiento del equipo."), Toast.LENGTH_LONG).show(); return; }
+                if (session==null && !viaUri && g.path.isEmpty()) { Toast.makeText(this, Tr.t("RetroArch necesita la ruta real del archivo. Añade la carpeta desde el almacenamiento del equipo."), Toast.LENGTH_LONG).show(); return; }
                 i = new Intent(Intent.ACTION_MAIN);
                 i.setComponent(new ComponentName(pkg, "com.retroarch.browser.retroactivity.RetroActivityFuture"));
                 if (viaUri) { i.setData(Uri.parse(g.uri)); i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); }
@@ -975,6 +1195,11 @@ public class GamesActivity extends Activity {
                 i.putExtra("QUITFOCUS", "");
                 // EmuCore: al salir (Select+Start) vuelve a esta pantalla de Juegos (GamesActivity no es exportada, va como PendingIntent).
                 if (e.id.equals("emucore")) {
+                    i.putExtra("DOCKLY_PROFILE",profileId());
+                    if(session!=null){
+                        i.putExtra("DOCKLY_TEMP",session.toString());
+                        i.putExtra("DOCKLY_BYTES",bytes);
+                    }
                     Intent back = new Intent(this, GamesActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                     i.putExtra("DOCKLY_RETURN", android.app.PendingIntent.getActivity(this, 7, back,
                             android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT));
@@ -989,6 +1214,7 @@ public class GamesActivity extends Activity {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
         } catch (Exception ex) {
+            discardTemp(session);
             Toast.makeText(this, Tr.t("No se pudo abrir con ") + e.label + ": " + ex.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
         }
     }
@@ -998,10 +1224,7 @@ public class GamesActivity extends Activity {
         final List<String> names = new ArrayList<>(); final List<Runnable> acts = new ArrayList<>();
         names.add(Tr.t("Emulador para ") + s.name + "…"); acts.add(() -> chooseEmulator(s));
         names.add(Tr.t("Buscar carátula de este juego"));
-        acts.add(() -> pool.execute(() -> {
-            final boolean r = fetchArt(g); g.art = r ? 1 : 2; Games.save(getFilesDir(), games);
-            h.post(() -> { Toast.makeText(this, r ? Tr.t("Carátula encontrada") : Tr.t("No se encontró carátula"), Toast.LENGTH_SHORT).show(); if (r) select(cur); });
-        }));
+        acts.add(()->startArt(Collections.singletonList(g),true,true));
         final File f = g.path.isEmpty() ? null : new File(g.path);
         final boolean managed = f != null && inLibs(f.getAbsolutePath());
         if (managed) { names.add(Tr.t("Eliminar archivo de la carpeta de Dockly")); acts.add(() -> confirmDelete(g, f)); }
@@ -1033,52 +1256,73 @@ public class GamesActivity extends Activity {
         return u.equals("demo") ? "" : u;
     }
 
+    int loadVersion;
     void loadSheet() {
         final String url = gamesUrl();
-        if (url.isEmpty()) return;
+        final int version=++loadVersion;
+        if (url.isEmpty() && !prefs.getBoolean("listRoms",false)) return;
         sheetMsg = Tr.t("Cargando…");
         new Thread(() -> {
-            try {
-                if (!url.startsWith("https://")) throw new IOException(Tr.t("la URL debe empezar por https://"));
-                HttpURLConnection c = (HttpURLConnection) new URL(StoreActivity.fresh(url)).openConnection();
-                StoreActivity.noCache(c);
-                c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setInstanceFollowRedirects(true);
-                if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
-                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-                try (InputStream in = c.getInputStream()) {
-                    byte[] buf = new byte[8192]; int n;
-                    while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); if (bo.size() > 2000000) throw new IOException(Tr.t("hoja demasiado grande")); }
+            List<SheetItem> res=new ArrayList<>();
+            StringBuilder error=new StringBuilder();
+            if(!url.isEmpty())try{appendSheet(url,res);}
+            catch(Exception e){error.append(Tr.t("No se pudo leer la hoja: ")).append(e.getMessage());}
+            if(prefs.getBoolean("listRoms",false))try{
+                for(ArchiveIndex.Entry e:ListSource.games(this).selected.values()){
+                    SheetItem item=new SheetItem();
+                    item.sys=e.system;item.name=e.title; item.url=e.url; item.file=safeName(e.file);
+                    item.sha=e.sha; item.bytes=e.size; item.titleKey=e.key;
+                    Games.Game g=new Games.Game();
+                    g.sys=item.sys;g.name=item.name;g.file=item.file;g.path="";g.uri="";
+                    item.g=g;res.add(item);
                 }
-                List<List<String>> rows = StoreActivity.csv(bo.toString("UTF-8"));
-                if (rows.isEmpty()) throw new IOException(Tr.t("hoja vacía"));
-                int hi = StoreActivity.headerAt(rows, "nombre", "sistema", "enlace");
-                if (hi < 0) throw new IOException(Tr.t("no se encontró la pestaña «Juegos» con las columnas nombre, sistema y enlace"));
-                Map<String, Integer> col = new HashMap<>();
-                for (int i = 0; i < rows.get(hi).size(); i++) col.put(StoreActivity.norm(rows.get(hi).get(i)), i);
-                final List<SheetItem> res = new ArrayList<>();
-                for (int r = hi + 1; r < rows.size(); r++) {
-                    List<String> row = rows.get(r);
-                    SheetItem it = new SheetItem();
-                    it.name = StoreActivity.cell(row, col, "nombre");
-                    String sysTxt = StoreActivity.cell(row, col, "sistema");
-                    it.url = StoreActivity.direct(StoreActivity.cell(row, col, "enlace"), false);
-                    it.file = StoreActivity.cell(row, col, "archivo");
-                    it.sha = StoreActivity.cell(row, col, "sha256").toLowerCase(Locale.ROOT);
-                    Games.Sys s = findSys(sysTxt);
-                    if (s == null || it.name.isEmpty() || it.url.isEmpty()) continue;
-                    it.sys = s.id;
-                    if (it.file.isEmpty()) it.file = safeName(it.name) + guessExt(it.url, s);
-                    it.file = safeName(it.file);
-                    Games.Game sg = new Games.Game();
-                    sg.sys = s.id; sg.name = it.name; sg.file = it.file; sg.uri = ""; sg.path = "";
-                    it.g = sg;
-                    res.add(it);
-                }
-                h.post(() -> { if (destroyed) return; sheet = res; sheetMsg = ""; refreshView(); });
-            } catch (final Exception e) {
-                h.post(() -> { if (destroyed) return; sheet = null; sheetMsg = Tr.t("No se pudo leer la hoja: ") + e.getMessage(); status.setText(sheetMsg); });
-            }
+            }catch(Exception e){error.append(" Dockly List · ").append(e.getClass().getSimpleName());}
+            h.post(()->{
+                if(destroyed||version!=loadVersion)return;
+                sheet=res;sheetMsg=error.toString();
+                remote.clear();
+                for(SheetItem item:res)remote.put(item.g,item);
+                refreshView();
+                if(!sheetMsg.isEmpty())status.setText(sheetMsg);
+            });
         }).start();
+    }
+
+    void appendSheet(String url,List<SheetItem> res)throws Exception {
+        if (!url.startsWith("https://")) throw new IOException(Tr.t("la URL debe empezar por https://"));
+        HttpURLConnection c = (HttpURLConnection) new URL(StoreActivity.fresh(url)).openConnection();
+        StoreActivity.noCache(c);
+        c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setInstanceFollowRedirects(true);
+        if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        try (InputStream in = c.getInputStream()) {
+            byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); if (bo.size() > 2000000) throw new IOException(Tr.t("hoja demasiado grande")); }
+        }
+        List<List<String>> rows = StoreActivity.csv(bo.toString("UTF-8"));
+        if (rows.isEmpty()) throw new IOException(Tr.t("hoja vacía"));
+        int hi = StoreActivity.headerAt(rows, "nombre", "sistema", "enlace");
+        if (hi < 0) throw new IOException(Tr.t("no se encontró la pestaña «Juegos» con las columnas nombre, sistema y enlace"));
+        Map<String, Integer> col = new HashMap<>();
+        for (int i = 0; i < rows.get(hi).size(); i++) col.put(StoreActivity.norm(rows.get(hi).get(i)), i);
+        for (int r = hi + 1; r < rows.size(); r++) {
+            List<String> row = rows.get(r);
+            SheetItem it = new SheetItem();
+            it.name = StoreActivity.cell(row, col, "nombre");
+            String sysTxt = StoreActivity.cell(row, col, "sistema");
+            it.url = StoreActivity.direct(StoreActivity.cell(row, col, "enlace"), false);
+            it.file = StoreActivity.cell(row, col, "archivo");
+            it.sha = StoreActivity.cell(row, col, "sha256").toLowerCase(Locale.ROOT);
+            Games.Sys s = findSys(sysTxt);
+            if (s == null || it.name.isEmpty() || it.url.isEmpty()) continue;
+            it.sys = s.id;
+            if (it.file.isEmpty()) it.file = safeName(it.name) + guessExt(it.url, s);
+            it.file = safeName(it.file);
+            Games.Game sg = new Games.Game();
+            sg.sys = s.id; sg.name = it.name; sg.file = it.file; sg.uri = ""; sg.path = "";
+            it.g = sg;
+            res.add(it);
+        }
     }
 
     Games.Sys findSys(String txt) {
@@ -1108,54 +1352,90 @@ public class GamesActivity extends Activity {
 
     void downloadAll() {
         final List<SheetItem> todo = new ArrayList<>();
-        for (SheetItem it : sheet) if (!fileFor(it).exists()) todo.add(it);
+        for (SheetItem it : sheet) if (it.titleKey==null&&!fileFor(it).exists()) todo.add(it);
         if (todo.isEmpty()) { Toast.makeText(this, Tr.t("No falta ningún archivo"), Toast.LENGTH_SHORT).show(); return; }
-        download(todo.get(0), todo);
+        new GlassDialog(this, Tr.t("Descargar todo")+" · "+todo.size()).message(Tr.t("Se conservarán todos los archivos en el equipo."))
+            .cancelable(true).button(Tr.t("Cancelar"),null).button(Tr.t("Completa"),()->download(todo.get(0),todo,false)).show();
     }
 
-    /** Descarga a la carpeta gestionada por Dockly. Si queue != null, sigue con el resto al terminar. */
-    void download(final SheetItem it, final List<SheetItem> queue) {
+    void download(final SheetItem it, final List<SheetItem> queue,boolean temporary) {
         if (!it.url.startsWith("https://")) { Toast.makeText(this, Tr.t("Solo se permiten enlaces https://"), Toast.LENGTH_LONG).show(); return; }
         if (busy) { Toast.makeText(this, Tr.t("Espera a que termine la tarea en curso"), Toast.LENGTH_SHORT).show(); return; }
+        if(artRunning)stopCovers();
+        if(temporary&&!tempAvailable(it)){profileWarning();return;}
+        final Uri session=temporary?new Uri.Builder().scheme("content").authority(StoreActivity.EMUCORE_PKG+".session")
+                .appendPath(token()).appendPath(it.file).build():null;
         busy = true;
-        final boolean[] cancel = {false};
+        java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean();
         final GlassDialog dlg = new GlassDialog(this, it.name).message(Tr.t("Descargando…")).progress().cancelable(false)
-            .button(Tr.t("Cancelar"), () -> cancel[0] = true);
+            .button(Tr.t("Cancelar"), () -> cancel.set(true));
         dlg.show();
         new Thread(() -> {
-            File dir = new File(lib, it.sys); dir.mkdirs();
-            File out = new File(dir, it.file), tmp = new File(out.getPath() + ".part");
+            File dir = new File(lib, it.sys);
+            File out = new File(dir, it.file), tmp = new File(dir,"."+token()+".part");
             String err = null;
+            long got=0;
+            HttpURLConnection c=null;
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(it.url).openConnection();
+                if(!temporary&&!dir.isDirectory()&&!dir.mkdirs())throw new IOException(Tr.t("no se pudo guardar el archivo"));
+                c = (HttpURLConnection) new URL(it.url).openConnection();
                 c.setConnectTimeout(15000); c.setReadTimeout(30000); c.setInstanceFollowRedirects(true);
-                if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
-                long total = c.getContentLengthLong(), got = 0; int last = -1;
-                MessageDigest md = MessageDigest.getInstance("SHA-256");
-                try (InputStream in = c.getInputStream(); FileOutputStream fo = new FileOutputStream(tmp)) {
-                    byte[] buf = new byte[65536]; int n;
+                c.setRequestProperty("Accept-Encoding","identity");
+                if (c.getResponseCode() != 200 || !"https".equals(c.getURL().getProtocol())) throw new IOException("HTTP " + c.getResponseCode());
+                long total=c.getContentLengthLong();
+                if(total<0)total=it.bytes;
+                if((temporary?getCacheDir():dir).getUsableSpace()<Math.max(0,total)+2097152L)throw new IOException(Tr.t("Espacio insuficiente"));
+                MessageDigest md=it.sha.isEmpty()?null:MessageDigest.getInstance("SHA-256");
+                try (InputStream in = c.getInputStream(); java.io.OutputStream fo = temporary?
+                        getContentResolver().openOutputStream(session,"w"):new FileOutputStream(tmp)) {
+                    if(fo==null)throw new IOException(Tr.t("no se pudo guardar el archivo"));
+                    byte[] buf = new byte[65536]; int n,last=-1;
                     while ((n = in.read(buf)) > 0) {
-                        if (cancel[0]) throw new IOException("cancelado");
-                        fo.write(buf, 0, n); md.update(buf, 0, n); got += n;
-                        int pct = total > 0 ? (int) (got * 100 / total) : -1;
-                        if (pct != last) { last = pct; final String m = pct >= 0 ? Tr.t("Descargando… ") + pct + " %" : Tr.t("Descargando… ") + (got / 1048576) + " MB"; final int fp = pct; h.post(() -> { dlg.setMessage(m); dlg.setPercent(fp); }); }
+                        if(cancel.get()||destroyed)throw new IOException();
+                        got+=n;
+                        if(it.bytes>0&&got>it.bytes)throw new IOException(Tr.t("Descarga incompleta"));
+                        fo.write(buf,0,n);
+                        if(md!=null)md.update(buf,0,n);
+                        int step=total>0?(int)(got*100/total):(int)(got/1048576);
+                        if(step!=last){
+                            last=step;
+                            final int pct=total>0?step:-1;
+                            final String msg=Tr.t("Descargando… ")+step+(pct>=0?" %":" MB");
+                            h.post(()->{dlg.setMessage(msg);dlg.setPercent(pct);});
+                        }
                     }
                 }
-                StringBuilder hex = new StringBuilder();
-                for (byte x : md.digest()) hex.append(String.format("%02x", x));
-                if (!it.sha.isEmpty() && !hex.toString().equalsIgnoreCase(it.sha)) throw new IOException(Tr.t("el hash SHA-256 no coincide: archivo rechazado"));
-                if (out.exists()) out.delete();
-                if (!tmp.renameTo(out)) throw new IOException(Tr.t("no se pudo guardar el archivo"));
-            } catch (Exception e) { tmp.delete(); err = String.valueOf(e.getMessage()); }
-            final String ferr = err;
-            busy = false;
-            h.post(() -> {
+                if(cancel.get()||destroyed||got==0||(total>0&&total!=got)||(it.bytes>0&&it.bytes!=got))
+                    throw new IOException(Tr.t("Descarga incompleta"));
+                if(md!=null){
+                    StringBuilder hex=new StringBuilder();
+                    for(byte x:md.digest())hex.append(String.format("%02x",x));
+                    if(!hex.toString().equalsIgnoreCase(it.sha))throw new IOException(Tr.t("el hash SHA-256 no coincide: archivo rechazado"));
+                }
+                if(!temporary&&(out.exists()||!tmp.renameTo(out)))throw new IOException(Tr.t("no se pudo guardar el archivo"));
+            } catch(Exception e){
+                if(!temporary)tmp.delete();
+                err=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+            }finally{if(c!=null)c.disconnect();}
+            final String ferr=err;
+            final long length=got;
+            h.post(()->{
+                busy=false;
                 dlg.dismiss();
-                if (destroyed) return;
-                if (ferr != null) { if (!cancel[0]) new GlassDialog(this, Tr.t("No se pudo descargar")).message(ferr).cancelable(true).button(Tr.t("Cerrar"), null).show(); return; }
-                if (queue != null && queue.size() > 1) { List<SheetItem> rest = new ArrayList<>(queue.subList(1, queue.size())); download(rest.get(0), rest); }
-                else { Toast.makeText(this, Tr.t("Descarga completada. Escaneando…"), Toast.LENGTH_SHORT).show(); scanAll(); }
-                refreshView();
+                if(destroyed||isFinishing()||cancel.get()||ferr!=null){
+                    discardTemp(session);
+                    if(!destroyed&&!isFinishing()&&!cancel.get()&&ferr!=null)new GlassDialog(this,Tr.t("No se pudo descargar"))
+                        .message(ferr).cancelable(true).button(Tr.t("Cerrar"),null).show();
+                    return;
+                }
+                if(temporary){launch(it.g,session,length);return;}
+                if(queue!=null&&queue.size()>1){
+                    List<SheetItem> rest=queue.subList(1,queue.size());
+                    download(rest.get(0),rest,false);
+                }else{
+                    Toast.makeText(this,Tr.t("Descarga completada. Escaneando…"),Toast.LENGTH_SHORT).show();
+                    scanAll();
+                }
             });
         }).start();
     }
